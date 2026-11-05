@@ -1,0 +1,25 @@
+{
+  "name": "Suri",
+  "appearance": "dark",
+  "colors": {
+    "canvas": "#0b0d10",
+    "surface": "#12161b",
+    "raised": "#1a2027",
+    "border": "#2a323c",
+    "text": "#e9eef4",
+    "muted": "#8d9aa8",
+    "faint": "#5a6674",
+    "accent": "#8fd8c7",
+    "accent_text": "#06120f",
+    "success": "#7bdc9a",
+    "warning": "#f2c96b",
+    "danger": "#ff7f7a",
+    "backdrop": "#07090b",
+    "selection": "#274c48"
+  },
+  "radii": {
+    "small": 6.0,
+    "medium": 10.0,
+    "large": 16.0
+  }
+}

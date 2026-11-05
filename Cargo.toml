@@ -1,0 +1,35 @@
+[package]
+name = "suri"
+version = "0.1.0"
+edition = "2024"
+description = "Native printing atelier for Linux"
+license = "MIT"
+repository = "https://github.com/linuxmobile/suri"
+
+[dependencies]
+anyhow = "1.0"
+cairo-rs = { version = "0.22", features = ["pdf"] }
+env_logger = "0.11"
+glib = "0.22"
+gpui = { version = "0.2.2", default-features = false, features = ["wayland"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff"] }
+ipp = { version = "8.0", default-features = false, features = ["client"] }
+libc = "=0.2.186"
+log = "0.4"
+pdf-writer = { version = "0.15", default-features = false }
+poppler-rs = { version = "0.26", features = ["v26_1"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+zip = { version = "9.3", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
