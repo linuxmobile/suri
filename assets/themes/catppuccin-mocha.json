@@ -1,0 +1,25 @@
+{
+  "name": "Catppuccin Mocha",
+  "appearance": "dark",
+  "colors": {
+    "canvas": "#181825",
+    "surface": "#1e1e2e",
+    "raised": "#313244",
+    "border": "#45475a",
+    "text": "#cdd6f4",
+    "muted": "#a6adc8",
+    "faint": "#7f849c",
+    "accent": "#cba6f7",
+    "accent_text": "#1e1e2e",
+    "success": "#a6e3a1",
+    "warning": "#f9e2af",
+    "danger": "#f38ba8",
+    "backdrop": "#11111b",
+    "selection": "#413f5c"
+  },
+  "radii": {
+    "small": 6.0,
+    "medium": 10.0,
+    "large": 16.0
+  }
+}

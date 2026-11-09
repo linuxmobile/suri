@@ -1,0 +1,25 @@
+{
+  "name": "Nord Light",
+  "appearance": "light",
+  "colors": {
+    "canvas": "#e5e9f0",
+    "surface": "#ffffff",
+    "raised": "#eceff4",
+    "border": "#c3ccd9",
+    "text": "#2e3440",
+    "muted": "#4c566a",
+    "faint": "#7b8aa0",
+    "accent": "#5e81ac",
+    "accent_text": "#ffffff",
+    "success": "#4f7d3f",
+    "warning": "#a8791f",
+    "danger": "#b34a52",
+    "backdrop": "#d8dee9",
+    "selection": "#c9d7e8"
+  },
+  "radii": {
+    "small": 6.0,
+    "medium": 10.0,
+    "large": 16.0
+  }
+}

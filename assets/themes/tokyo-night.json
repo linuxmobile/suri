@@ -1,0 +1,25 @@
+{
+  "name": "Tokyo Night",
+  "appearance": "dark",
+  "colors": {
+    "canvas": "#1a1b26",
+    "surface": "#16161e",
+    "raised": "#292e42",
+    "border": "#3b4261",
+    "text": "#c0caf5",
+    "muted": "#a9b1d6",
+    "faint": "#565f89",
+    "accent": "#7aa2f7",
+    "accent_text": "#1a1b26",
+    "success": "#9ece6a",
+    "warning": "#e0af68",
+    "danger": "#f7768e",
+    "backdrop": "#101014",
+    "selection": "#2b3550"
+  },
+  "radii": {
+    "small": 6.0,
+    "medium": 10.0,
+    "large": 16.0
+  }
+}

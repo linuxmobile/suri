@@ -14,7 +14,7 @@ Built with Rust and GPUI for Wayland, Suri speaks directly to CUPS and SANE. No 
 - **The printer, understood** — CUPS queues, PPD capabilities, IPP supplies and status, and active jobs in the same place.
 - **Scans, without leaving** — list SANE devices, choose color, grayscale, or line art, set resolution and source, preview the scan, then send it to the queue.
 - **Diagnostics that explain** — CUPS, PPD, IPP, SANE, and folder checks in plain language, ready to copy.
-- **Themes in JSON** — Suri, Noctalia, and Omarchy included; add your own to the config folder.
+- **Themes in JSON** — Suri, Nord, Catppuccin, Rosé Pine, Gruvbox, Tokyo Night, and Solarized in dark and light variants; add your own to the config folder.
 
 ## Requirements
 
@@ -85,7 +85,7 @@ Suri keeps its settings in `$XDG_CONFIG_HOME/suri` (usually `~/.config/suri`):
 
 ```json
 {
-  "theme": "Suri",
+  "theme": "Suri Dark",
   "printer": "HP_LaserJet",
   "scan_device": "epson2:libusb:001:004"
 }

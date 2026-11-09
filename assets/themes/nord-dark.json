@@ -1,0 +1,25 @@
+{
+  "name": "Nord Dark",
+  "appearance": "dark",
+  "colors": {
+    "canvas": "#2e3440",
+    "surface": "#3b4252",
+    "raised": "#434c5e",
+    "border": "#4c566a",
+    "text": "#eceff4",
+    "muted": "#a9b7c9",
+    "faint": "#7d8da1",
+    "accent": "#88c0d0",
+    "accent_text": "#2e3440",
+    "success": "#a3be8c",
+    "warning": "#ebcb8b",
+    "danger": "#bf616a",
+    "backdrop": "#262b36",
+    "selection": "#39485a"
+  },
+  "radii": {
+    "small": 6.0,
+    "medium": 10.0,
+    "large": 16.0
+  }
+}

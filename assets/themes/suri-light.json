@@ -1,0 +1,25 @@
+{
+  "name": "Suri Light",
+  "appearance": "light",
+  "colors": {
+    "canvas": "#eef2f4",
+    "surface": "#ffffff",
+    "raised": "#e1e8ec",
+    "border": "#cbd6dd",
+    "text": "#16212b",
+    "muted": "#556572",
+    "faint": "#8593a0",
+    "accent": "#0f766e",
+    "accent_text": "#f0fdfa",
+    "success": "#15803d",
+    "warning": "#b45309",
+    "danger": "#dc2626",
+    "backdrop": "#dfe6ea",
+    "selection": "#cde8e2"
+  },
+  "radii": {
+    "small": 6.0,
+    "medium": 10.0,
+    "large": 16.0
+  }
+}

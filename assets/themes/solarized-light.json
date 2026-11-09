@@ -1,0 +1,25 @@
+{
+  "name": "Solarized Light",
+  "appearance": "light",
+  "colors": {
+    "canvas": "#eee8d5",
+    "surface": "#fdf6e3",
+    "raised": "#e9e1cd",
+    "border": "#d5ccb0",
+    "text": "#586e75",
+    "muted": "#657b83",
+    "faint": "#93a1a1",
+    "accent": "#268bd2",
+    "accent_text": "#fdf6e3",
+    "success": "#859900",
+    "warning": "#b58900",
+    "danger": "#dc322f",
+    "backdrop": "#e8e0ca",
+    "selection": "#d9e6e4"
+  },
+  "radii": {
+    "small": 6.0,
+    "medium": 10.0,
+    "large": 16.0
+  }
+}

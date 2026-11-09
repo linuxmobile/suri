@@ -1,0 +1,25 @@
+{
+  "name": "Rosé Pine",
+  "appearance": "dark",
+  "colors": {
+    "canvas": "#191724",
+    "surface": "#1f1d2e",
+    "raised": "#26233a",
+    "border": "#403d52",
+    "text": "#e0def4",
+    "muted": "#908caa",
+    "faint": "#6e6a86",
+    "accent": "#c4a7e7",
+    "accent_text": "#191724",
+    "success": "#9ccfd8",
+    "warning": "#f6c177",
+    "danger": "#eb6f92",
+    "backdrop": "#14121c",
+    "selection": "#322e4a"
+  },
+  "radii": {
+    "small": 6.0,
+    "medium": 10.0,
+    "large": 16.0
+  }
+}

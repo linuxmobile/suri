@@ -1,0 +1,25 @@
+{
+  "name": "Gruvbox Dark",
+  "appearance": "dark",
+  "colors": {
+    "canvas": "#282828",
+    "surface": "#3c3836",
+    "raised": "#504945",
+    "border": "#665c54",
+    "text": "#ebdbb2",
+    "muted": "#a89984",
+    "faint": "#7c6f64",
+    "accent": "#fabd2f",
+    "accent_text": "#282828",
+    "success": "#b8bb26",
+    "warning": "#fe8019",
+    "danger": "#fb4934",
+    "backdrop": "#1d2021",
+    "selection": "#4a423c"
+  },
+  "radii": {
+    "small": 6.0,
+    "medium": 10.0,
+    "large": 16.0
+  }
+}

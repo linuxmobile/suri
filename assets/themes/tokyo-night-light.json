@@ -1,0 +1,25 @@
+{
+  "name": "Tokyo Night Light",
+  "appearance": "light",
+  "colors": {
+    "canvas": "#e6e7ed",
+    "surface": "#f4f5f8",
+    "raised": "#d6d8df",
+    "border": "#c1c2c7",
+    "text": "#363c4d",
+    "muted": "#707280",
+    "faint": "#9da0ab",
+    "accent": "#2959aa",
+    "accent_text": "#ffffff",
+    "success": "#33635c",
+    "warning": "#8f5e15",
+    "danger": "#8c4351",
+    "backdrop": "#dcdee3",
+    "selection": "#d3d8e4"
+  },
+  "radii": {
+    "small": 6.0,
+    "medium": 10.0,
+    "large": 16.0
+  }
+}

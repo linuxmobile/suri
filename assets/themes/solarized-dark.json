@@ -1,0 +1,25 @@
+{
+  "name": "Solarized Dark",
+  "appearance": "dark",
+  "colors": {
+    "canvas": "#002b36",
+    "surface": "#073642",
+    "raised": "#0d4353",
+    "border": "#586e75",
+    "text": "#93a1a1",
+    "muted": "#839496",
+    "faint": "#657b83",
+    "accent": "#2aa198",
+    "accent_text": "#002b36",
+    "success": "#859900",
+    "warning": "#b58900",
+    "danger": "#dc322f",
+    "backdrop": "#00212b",
+    "selection": "#0c4a57"
+  },
+  "radii": {
+    "small": 6.0,
+    "medium": 10.0,
+    "large": 16.0
+  }
+}

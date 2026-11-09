@@ -7,10 +7,21 @@ use anyhow::{Context as _, Result};
 use gpui::{Rgba, rgb};
 use serde::{Deserialize, Deserializer, Serialize, de};
 
-const BUILTIN_THEMES: [(&str, &str); 3] = [
-    ("suri", include_str!("../assets/themes/suri.json")),
-    ("noctalia", include_str!("../assets/themes/noctalia.json")),
-    ("omarchy", include_str!("../assets/themes/omarchy.json")),
+const BUILTIN_THEMES: [(&str, &str); 14] = [
+    ("suri-dark", include_str!("../assets/themes/suri-dark.json")),
+    ("suri-light", include_str!("../assets/themes/suri-light.json")),
+    ("nord-dark", include_str!("../assets/themes/nord-dark.json")),
+    ("nord-light", include_str!("../assets/themes/nord-light.json")),
+    ("catppuccin-mocha", include_str!("../assets/themes/catppuccin-mocha.json")),
+    ("catppuccin-latte", include_str!("../assets/themes/catppuccin-latte.json")),
+    ("rose-pine", include_str!("../assets/themes/rose-pine.json")),
+    ("rose-pine-dawn", include_str!("../assets/themes/rose-pine-dawn.json")),
+    ("gruvbox-dark", include_str!("../assets/themes/gruvbox-dark.json")),
+    ("gruvbox-light", include_str!("../assets/themes/gruvbox-light.json")),
+    ("tokyo-night", include_str!("../assets/themes/tokyo-night.json")),
+    ("tokyo-night-light", include_str!("../assets/themes/tokyo-night-light.json")),
+    ("solarized-dark", include_str!("../assets/themes/solarized-dark.json")),
+    ("solarized-light", include_str!("../assets/themes/solarized-light.json")),
 ];
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

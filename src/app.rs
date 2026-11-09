@@ -162,6 +162,11 @@ impl Suri {
                     .iter()
                     .position(|theme| theme.name.eq_ignore_ascii_case(name))
             })
+            .or_else(|| {
+                themes
+                    .iter()
+                    .position(|theme| theme.name.eq_ignore_ascii_case("Suri Dark"))
+            })
             .unwrap_or(0);
         let capabilities = PrinterCapabilities::default();
         let mut app = Self {
