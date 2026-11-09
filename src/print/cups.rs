@@ -160,12 +160,38 @@ pub fn read_ppd(printer: &str) -> Result<String> {
     let path = unsafe { CStr::from_ptr(pointer) }
         .to_string_lossy()
         .into_owned();
-    let source = fs::read_to_string(&path).context("reading printer PPD")?;
+    let raw_bytes = fs::read(&path).context("reading printer PPD")?;
     let path_for_unlink = CString::new(path).context("invalid PPD path")?;
     unsafe {
         unlink(path_for_unlink.as_ptr());
     }
+    let source = decode_ppd(raw_bytes)?;
+    if !source.contains("*PPD-Adobe") {
+        bail!("the printer returned a PPD with an unexpected format");
+    }
     Ok(source)
+}
+
+fn decode_ppd(raw: Vec<u8>) -> Result<String> {
+    if raw.starts_with(&[0x1f, 0x8b]) {
+        use std::io::Read as _;
+        let mut decoder = flate2::read::GzDecoder::new(&raw[..]);
+        let mut source = String::new();
+        decoder
+            .read_to_string(&mut source)
+            .context("decompressing gzip PPD")?;
+        return Ok(source);
+    }
+    if raw.len() > 2 && raw[0] == 0x78 && matches!(raw[1], 0x01 | 0x5e | 0x9c | 0xda) {
+        use std::io::Read as _;
+        let mut decoder = flate2::read::ZlibDecoder::new(&raw[..]);
+        let mut source = String::new();
+        decoder
+            .read_to_string(&mut source)
+            .context("decompressing zlib PPD")?;
+        return Ok(source);
+    }
+    String::from_utf8(raw).context("printer PPD is not valid UTF-8 text")
 }
 
 pub fn submit(

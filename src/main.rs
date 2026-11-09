@@ -69,7 +69,7 @@ fn main() {
                     ..Default::default()
                 }),
                 app_id: Some("suri".into()),
-                window_min_size: Some(size(px(1040.0), px(700.0))),
+                window_min_size: Some(size(px(960.0), px(640.0))),
                 ..Default::default()
             },
             |window, cx| {

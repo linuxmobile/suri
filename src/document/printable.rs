@@ -35,7 +35,6 @@ impl PrintQuality {
 pub struct PrintableOptions {
     pub media: MediaChoice,
     pub grayscale: bool,
-    pub borderless: bool,
     pub quality: PrintQuality,
 }
 
@@ -76,7 +75,11 @@ fn build_raster_pdf(document: &Document, options: &PrintableOptions) -> Result<V
     if page_width <= 0.0 || page_height <= 0.0 {
         return Err(anyhow!("The selected paper size is invalid"));
     }
-    let margin = if options.borderless { 0.0 } else { 18.0 };
+    let margin = if options.media.is_borderless() {
+        0.0
+    } else {
+        18.0
+    };
 
     let mut add_page = |image: DynamicImage| -> Result<()> {
         let encoded = encode_image(image, options.grayscale, options.quality)?;

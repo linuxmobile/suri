@@ -221,9 +221,27 @@ pub fn run(printer: Option<&str>) -> Report {
     checks.push(directory_check("Theme folder", &theme::theme_dir()));
     checks.push(directory_check("Cache folder", &theme::cache_root()));
 
+    for check in &mut checks {
+        check.title = sanitize(&check.title);
+        check.detail = sanitize(&check.detail);
+    }
+
     let generated = timestamp();
     let text = render_text(&generated, &checks);
     Report { checks, text }
+}
+
+fn sanitize(value: &str) -> String {
+    value
+        .chars()
+        .map(|character| {
+            if character.is_control() && !matches!(character, '\n' | '\t') {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect()
 }
 
 fn directory_check(title: &str, path: &std::path::Path) -> Check {

@@ -1,6 +1,6 @@
 use gpui::{
-    Context, Div, FontWeight, ObjectFit, Render, SharedString, Window, div, img, prelude::*, px,
-    rgba,
+    AnyView, App, Context, Div, FontWeight, ObjectFit, Render, ScrollDelta, ScrollWheelEvent,
+    SharedString, Window, div, img, prelude::*, px, rgba, relative,
 };
 
 use crate::{
@@ -13,8 +13,9 @@ use crate::{
 };
 
 impl Render for Suri {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme().clone();
+        let compact = f32::from(window.viewport_size().width) < 1180.0;
         div()
             .id("suri-root")
             .track_focus(&self.focus_handle)
@@ -60,15 +61,15 @@ impl Render for Suri {
             .on_action(cx.listener(|this, _: &crate::QuitSuri, window, cx| {
                 this.action(Action::Quit, window, cx);
             }))
-            .child(self.top_bar(&theme, cx))
+            .child(self.top_bar(&theme, cx, compact))
             .child(
                 div()
                     .flex_1()
                     .min_h(px(0.0))
                     .flex()
-                    .child(self.sidebar(&theme, cx))
+                    .child(self.sidebar(&theme, cx, compact))
                     .child(self.workspace(&theme, cx))
-                    .child(self.settings_panel(&theme, cx)),
+                    .child(self.settings_panel(&theme, cx, compact)),
             )
             .child(self.status_bar(&theme))
             .children(self.overlay_layer(&theme, cx))
@@ -93,11 +94,11 @@ impl Suri {
         page.clamp(0, count.saturating_sub(1) as i32) as usize
     }
 
-    fn top_bar(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    fn top_bar(&self, theme: &Theme, cx: &mut Context<Self>, compact: bool) -> Div {
         let title = self
             .active_document()
             .map(|document| document.title.clone())
-            .unwrap_or_else(|| "Native printing atelier".to_string());
+            .unwrap_or_default();
         let subtitle = self
             .active_document()
             .map(|document| {
@@ -113,24 +114,33 @@ impl Suri {
                 )
             })
             .unwrap_or_else(|| "Drop a file, paste, or open a document".to_string());
+        let summary = if title.is_empty() {
+            subtitle
+        } else {
+            format!("{title}   {subtitle}")
+        };
 
         div()
             .flex_none()
-            .h(px(64.0))
-            .px_5()
+            .h(px(if compact { 60.0 } else { 64.0 }))
+            .px(if compact { px(16.0) } else { px(20.0) })
             .flex()
             .items_center()
             .justify_between()
+            .gap_4()
             .border_b_1()
             .border_color(theme.border())
             .bg(theme.surface())
             .child(
                 div()
+                    .flex_1()
+                    .min_w(px(0.0))
                     .flex()
                     .items_center()
                     .gap_3()
                     .child(
                         div()
+                            .flex_none()
                             .size(px(38.0))
                             .flex()
                             .items_center()
@@ -144,6 +154,7 @@ impl Suri {
                     )
                     .child(
                         div()
+                            .min_w(px(0.0))
                             .flex()
                             .flex_col()
                             .gap_0p5()
@@ -158,53 +169,84 @@ impl Suri {
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .child("Suri"),
                                     )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(theme.faint())
-                                            .child("刷り · printing atelier"),
-                                    ),
+                                    .when(!compact, |row| {
+                                        row.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme.faint())
+                                                .child("刷り · printing atelier"),
+                                        )
+                                    }),
                             )
                             .child(
                                 div()
+                                    .w_full()
                                     .max_w(px(520.0))
                                     .truncate()
                                     .text_sm()
                                     .text_color(theme.muted())
-                                    .child(format!("{title}   {subtitle}")),
+                                    .child(summary),
                             ),
                     ),
             )
             .child(
                 div()
+                    .flex_none()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap_1p5()
                     .child(
-                        self.button(theme, "open", "Open", ButtonKind::Ghost, cx)
+                        self.button(theme, "open", "Open", ButtonKind::Secondary, cx)
+                            .tooltip(hint(theme, "Open documents (Ctrl+O)"))
                             .on_click(self.click(Action::OpenFiles, cx)),
                     )
                     .child(
-                        self.button(theme, "paste", "Paste", ButtonKind::Ghost, cx)
-                            .on_click(self.click(Action::Paste, cx)),
+                        self.button(
+                            theme,
+                            "paste",
+                            if compact { "Paste" } else { "Paste clipboard" },
+                            ButtonKind::Ghost,
+                            cx,
+                        )
+                        .tooltip(hint(
+                            theme,
+                            "Paste an image or a file path from the clipboard (Ctrl+V)",
+                        ))
+                        .on_click(self.click(Action::Paste, cx)),
                     )
                     .child(
                         self.button(
                             theme,
                             "theme",
-                            format!("Theme · {}", self.theme().name),
+                            if compact {
+                                "Theme".to_string()
+                            } else {
+                                format!("Theme · {}", self.theme().name)
+                            },
                             ButtonKind::Ghost,
                             cx,
                         )
+                        .tooltip(hint(theme, "Change the interface theme (Ctrl+T)"))
                         .on_click(self.click(Action::ShowThemes, cx)),
                     )
                     .child(
                         self.button(theme, "scan", "Scan", ButtonKind::Ghost, cx)
+                            .tooltip(hint(theme, "Scan a page into the print queue (Ctrl+Shift+S)"))
                             .on_click(self.click(Action::ShowScan, cx)),
                     )
                     .child(
-                        self.button(theme, "diagnostics", "Diagnostics", ButtonKind::Ghost, cx)
-                            .on_click(self.click(Action::ShowDiagnostics, cx)),
+                        self.button(
+                            theme,
+                            "diagnostics",
+                            if compact { "Diagnose" } else { "Diagnostics" },
+                            ButtonKind::Ghost,
+                            cx,
+                        )
+                        .tooltip(hint(
+                            theme,
+                            "Inspect CUPS, the printer driver, supplies, and scanners (Ctrl+D)",
+                        ))
+                        .on_click(self.click(Action::ShowDiagnostics, cx)),
                     )
                     .child(
                         self.button(
@@ -214,17 +256,21 @@ impl Suri {
                             ButtonKind::Primary,
                             cx,
                         )
+                        .tooltip(hint(theme, "Send the document with the settings on the right (Ctrl+P)"))
                         .when(!self.printing && self.active_document().is_some(), |button| {
                             button.on_click(self.click(Action::Print, cx))
+                        })
+                        .when(self.printing || self.active_document().is_none(), |button| {
+                            button.opacity(0.55).cursor_not_allowed()
                         }),
                     ),
             )
     }
 
-    fn sidebar(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    fn sidebar(&self, theme: &Theme, cx: &mut Context<Self>, compact: bool) -> Div {
         div()
             .flex_none()
-            .w(px(286.0))
+            .w(px(if compact { 244.0 } else { 286.0 }))
             .h_full()
             .flex()
             .flex_col()
@@ -438,7 +484,6 @@ impl Suri {
                             .gap_0p5()
                             .child(
                                 div()
-                                    .truncate()
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(printer.display_name().to_string()),
@@ -460,6 +505,20 @@ impl Suri {
         }
 
         if let Some(printer) = self.selected_printer() {
+            let dot = match printer.state {
+                crate::print::PrinterState::Idle => theme.success(),
+                crate::print::PrinterState::Processing => theme.warning(),
+                crate::print::PrinterState::Stopped => theme.danger(),
+                crate::print::PrinterState::Unknown => theme.faint(),
+            };
+            let queued = self
+                .capabilities
+                .ipp
+                .as_ref()
+                .and_then(|info| info.queued_jobs)
+                .unwrap_or(self.jobs.len() as i32);
+            let status_detail = printer.status_detail();
+            let show_detail = status_detail != printer.state.label();
             content = content.child(
                 div()
                     .mt_1()
@@ -472,9 +531,61 @@ impl Suri {
                     .gap_2()
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(theme.muted())
-                            .child(printer.status_detail()),
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(div().size(px(7.0)).rounded_full().bg(dot))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .child(printer.state.label()),
+                                    ),
+                            )
+                            .when(queued > 0, |row| {
+                                row.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.accent())
+                                        .child(format!("{queued} queued")),
+                                )
+                            }),
+                    )
+                    .when(show_detail, |card| {
+                        card.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted())
+                                .child(status_detail.clone()),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_1()
+                            .when(printer.is_default, |tags| {
+                                tags.child(info_tag(theme, "Default", theme.accent()))
+                            })
+                            .child(info_tag(
+                                theme,
+                                if printer.accepting {
+                                    "Accepting jobs"
+                                } else {
+                                    "Paused"
+                                },
+                                if printer.accepting {
+                                    theme.success()
+                                } else {
+                                    theme.warning()
+                                },
+                            )),
                     )
                     .when(!printer.make_model.is_empty(), |card| {
                         card.child(
@@ -492,57 +603,85 @@ impl Suri {
                                 .child(printer.location.clone()),
                         )
                     })
-                    .when(!self.supplies().is_empty(), |card| {
-                        card.child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1p5()
-                                .children(self.supplies().iter().take(6).map(|supply| {
-                                    let percent = supply.percent();
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_1()
-                                        .child(
+                    .child(
+                        div()
+                            .pt_2()
+                            .border_t_1()
+                            .border_color(theme.border())
+                            .flex()
+                            .flex_col()
+                            .gap_1p5()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme.muted())
+                                            .child("Ink & supplies"),
+                                    )
+                                    .when(self.supplies().is_empty(), |row| {
+                                        row.child(
                                             div()
-                                                .flex()
-                                                .justify_between()
                                                 .text_xs()
-                                                .child(if supply.kind.is_empty() {
-                                                    supply.name.clone()
-                                                } else {
-                                                    format!("{} · {}", supply.name, supply.kind)
-                                                })
-                                                .child(
+                                                .text_color(theme.faint())
+                                                .child("Not reported"),
+                                        )
+                                    }),
+                            )
+                            .children(self.supplies().iter().take(6).map(|supply| {
+                                let percent = supply.percent();
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .justify_between()
+                                            .gap_2()
+                                            .text_xs()
+                                            .child(
+                                                div()
+                                                    .truncate()
+                                                    .child(if supply.kind.is_empty() {
+                                                        supply.name.clone()
+                                                    } else {
+                                                        format!("{} · {}", supply.name, supply.kind)
+                                                    }),
+                                            )
+                                            .child(
+                                                div().flex_none().child(
                                                     percent
                                                         .map(|value| format!("{value}%"))
                                                         .unwrap_or_else(|| "—".to_string()),
                                                 ),
-                                        )
-                                        .child(
-                                            div()
-                                                .h(px(4.0))
-                                                .w_full()
-                                                .rounded_full()
-                                                .bg(theme.raised())
-                                                .child(
-                                                    div()
-                                                        .h_full()
-                                                        .w(gpui::relative(
-                                                            percent.unwrap_or(0) as f32 / 100.0,
-                                                        ))
-                                                        .rounded_full()
-                                                        .bg(if percent.unwrap_or(0) < 15 {
-                                                            theme.danger()
-                                                        } else {
-                                                            gpui::rgb(supply.color)
-                                                        }),
-                                                ),
-                                        )
-                                })),
-                        )
-                    })
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .h(px(4.0))
+                                            .w_full()
+                                            .rounded_full()
+                                            .bg(theme.raised())
+                                            .child(
+                                                div()
+                                                    .h_full()
+                                                    .w(gpui::relative(
+                                                        percent.unwrap_or(0) as f32 / 100.0,
+                                                    ))
+                                                    .rounded_full()
+                                                    .bg(if percent.unwrap_or(0) < 15 {
+                                                        theme.danger()
+                                                    } else {
+                                                        gpui::rgb(supply.color)
+                                                    }),
+                                            ),
+                                    )
+                            })),
+                    )
                     .when(!self.jobs.is_empty(), |card| {
                         card.child(
                             div()
@@ -554,9 +693,13 @@ impl Suri {
                                 .gap_1()
                                 .child(
                                     div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
                                         .text_xs()
                                         .text_color(theme.muted())
-                                        .child("Active jobs"),
+                                        .child("Active jobs")
+                                        .child(format!("{}", self.jobs.len())),
                                 )
                                 .children(self.jobs.iter().take(4).map(|job| {
                                     div()
@@ -624,6 +767,7 @@ impl Suri {
                             .text_color(theme.muted())
                             .cursor_pointer()
                             .hover(|button| button.bg(theme.raised()).text_color(theme.text()))
+                            .tooltip(hint(theme, "Reload printers, supplies, and active jobs (Ctrl+R)"))
                             .on_click(self.click(Action::RefreshPrinter, cx))
                             .child("Refresh"),
                     ),
@@ -644,6 +788,7 @@ impl Suri {
             .active_document()
             .map(|document| document.page_count())
             .unwrap_or(0);
+
         let page_size = self
             .active_document()
             .and_then(|document| document.page_meta(page))
@@ -656,7 +801,49 @@ impl Suri {
             })
             .unwrap_or_default();
 
+        let summary = self.settings.as_ref().map(|settings| {
+            let mut parts = vec![
+                settings.media.label.clone(),
+                match settings.orientation {
+                    Orientation::Portrait => "Portrait".to_string(),
+                    Orientation::Landscape => "Landscape".to_string(),
+                },
+                format!("Scale {}", scale_label(settings.scale)),
+            ];
+            if settings.color.grayscale() {
+                parts.push("Grayscale".to_string());
+            }
+            if settings.media.is_borderless() {
+                parts.push("Borderless".to_string());
+            }
+            if settings.duplex != Duplex::Off {
+                parts.push(if settings.duplex == Duplex::LongEdge {
+                    "Long edge".to_string()
+                } else {
+                    "Short edge".to_string()
+                });
+            }
+            if settings.nup.value() > 1 {
+                parts.push(format!("{} per sheet", settings.nup.label()));
+            }
+            if settings.reverse {
+                parts.push("Reversed".to_string());
+            }
+            parts.join(" · ")
+        });
+
         let canvas = if let Some(document) = self.active_document() {
+            let zoom = self.preview.zoom;
+            let scale = self
+                .settings
+                .as_ref()
+                .map(|settings| settings.scale)
+                .unwrap_or(Scale::Fit);
+            let (fit, inset) = match scale {
+                Scale::Fit => (ObjectFit::Contain, 16.0),
+                Scale::Fill => (ObjectFit::Cover, 0.0),
+                Scale::Actual => (ObjectFit::None, 0.0),
+            };
             let body = if let Some(error) = &self.preview.error {
                 div()
                     .flex()
@@ -670,20 +857,23 @@ impl Suri {
             } else if let Some(image) = &self.preview.image {
                 div()
                     .size_full()
+                    .p(px(inset))
                     .flex()
                     .items_center()
                     .justify_center()
                     .child(
                         img(image.clone())
-                            .w_full()
-                            .h_full()
-                            .object_fit(ObjectFit::Contain),
+                            .w(relative(zoom))
+                            .h(relative(zoom))
+                            .object_fit(fit),
                     )
             } else {
                 div()
+                    .size_full()
                     .flex()
                     .flex_col()
                     .items_center()
+                    .justify_center()
                     .gap_2()
                     .child(
                         div()
@@ -702,6 +892,7 @@ impl Suri {
                             )),
                     )
             };
+            let zoom_pct = format!("{:.0}%", zoom * 100.0);
             div()
                 .flex_1()
                 .min_h(px(0.0))
@@ -715,65 +906,122 @@ impl Suri {
                         .flex()
                         .items_center()
                         .justify_between()
+                        .gap_3()
                         .child(
                             div()
+                                .min_w(px(0.0))
                                 .flex()
-                                .items_center()
-                                .gap_2()
+                                .flex_col()
+                                .gap_0p5()
                                 .child(
                                     div()
-                                        .text_xs()
-                                        .text_color(theme.muted())
-                                        .child("PREVIEW"),
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme.muted())
+                                                .child("PREVIEW"),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme.faint())
+                                                .child(format!(
+                                                    "{} / {}",
+                                                    page + 1,
+                                                    document.page_count()
+                                                )),
+                                        )
+                                        .when(!page_size.is_empty(), |row| {
+                                            row.child(
+                                                div()
+                                                    .text_xs()
+                                                    .text_color(theme.faint())
+                                                    .child(page_size.clone()),
+                                            )
+                                        }),
                                 )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.faint())
-                                        .child(format!(
-                                            "{} / {}",
-                                            page + 1,
-                                            document.page_count()
-                                        )),
-                                )
-                                .when(!page_size.is_empty(), |row| {
-                                    row.child(
+                                .when_some(summary.clone(), |column, summary| {
+                                    column.child(
                                         div()
+                                            .truncate()
                                             .text_xs()
-                                            .text_color(theme.faint())
-                                            .child(page_size.clone()),
+                                            .text_color(theme.muted())
+                                            .child(summary),
                                     )
                                 }),
                         )
                         .child(
                             div()
+                                .flex_none()
                                 .flex()
                                 .items_center()
-                                .gap_1()
+                                .gap_2()
                                 .child(
-                                    nav_button(theme, "prev-page", "‹", page > 0)
-                                        .on_click(self.click(
-                                            Action::SelectPage(page.saturating_sub(1)),
-                                            cx,
-                                        )),
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            nav_button(theme, "zoom-out", "−", zoom > 0.2)
+                                                .tooltip(hint(theme, "Zoom out (mouse wheel)"))
+                                                .on_click(self.click(Action::ZoomOut, cx)),
+                                        )
+                                        .child(
+                                            div()
+                                                .id("zoom-reset")
+                                                .px_2()
+                                                .py_1()
+                                                .rounded(px(theme.radius_small()))
+                                                .text_xs()
+                                                .text_color(theme.muted())
+                                                .cursor_pointer()
+                                                .hover(|b| b.bg(theme.raised()).text_color(theme.text()))
+                                                .tooltip(hint(theme, "Reset zoom to 100%"))
+                                                .on_click(self.click(Action::ZoomReset, cx))
+                                                .child(zoom_pct),
+                                        )
+                                        .child(
+                                            nav_button(theme, "zoom-in", "+", zoom < 5.0)
+                                                .tooltip(hint(theme, "Zoom in (mouse wheel)"))
+                                                .on_click(self.click(Action::ZoomIn, cx)),
+                                        ),
                                 )
                                 .child(
                                     div()
-                                        .text_xs()
-                                        .text_color(theme.muted())
-                                        .child(format!("Page {} of {}", page + 1, count)),
-                                )
-                                .child(
-                                    nav_button(theme, "next-page", "›", page + 1 < count)
-                                        .on_click(self.click(
-                                            Action::SelectPage((page + 1).min(count.saturating_sub(1))),
-                                            cx,
-                                        )),
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            nav_button(theme, "prev-page", "‹", page > 0)
+                                                .tooltip(hint(theme, "Previous page (←)"))
+                                                .on_click(self.click(
+                                                    Action::SelectPage(page.saturating_sub(1)),
+                                                    cx,
+                                                )),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(theme.muted())
+                                                .child(format!("Page {} of {}", page + 1, count)),
+                                        )
+                                        .child(
+                                            nav_button(theme, "next-page", "›", page + 1 < count)
+                                                .tooltip(hint(theme, "Next page (→)"))
+                                                .on_click(self.click(
+                                                    Action::SelectPage((page + 1).min(count.saturating_sub(1))),
+                                                    cx,
+                                                )),
+                                        ),
                                 ),
                         ),
                 )
                 .child(
                     div()
+                        .id("preview-canvas")
                         .flex_1()
                         .min_h(px(0.0))
                         .w_full()
@@ -781,10 +1029,24 @@ impl Suri {
                         .border_1()
                         .border_color(theme.border())
                         .bg(theme.backdrop())
-                        .p_4()
+                        .overflow_scroll()
+                        .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _window, cx| {
+                            let delta = match event.delta {
+                                ScrollDelta::Pixels(p) => f32::from(p.y),
+                                ScrollDelta::Lines(p) => p.y * 20.0,
+                            };
+                            if delta > 0.0 {
+                                this.preview.zoom = (this.preview.zoom / 1.1).max(0.2);
+                            } else if delta < 0.0 {
+                                this.preview.zoom = (this.preview.zoom * 1.1).min(5.0);
+                            }
+                            cx.notify();
+                        }))
                         .child(
                             div()
                                 .size_full()
+                                .min_w(px(0.0))
+                                .min_h(px(0.0))
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -854,19 +1116,25 @@ impl Suri {
             )
             .child(
                 div()
+                    .w_full()
                     .flex()
+                    .flex_wrap()
                     .items_center()
+                    .justify_center()
                     .gap_2()
                     .child(
                         self.button(theme, "empty-open", "Open documents", ButtonKind::Primary, cx)
+                            .flex_none()
                             .on_click(self.click(Action::OpenFiles, cx)),
                     )
                     .child(
                         self.button(theme, "empty-paste", "Paste from clipboard", ButtonKind::Secondary, cx)
+                            .flex_none()
                             .on_click(self.click(Action::Paste, cx)),
                     )
                     .child(
                         self.button(theme, "empty-scan", "Scan a page", ButtonKind::Ghost, cx)
+                            .flex_none()
                             .on_click(self.click(Action::ShowScan, cx)),
                     ),
             )
@@ -874,7 +1142,9 @@ impl Suri {
                 div()
                     .mt_4()
                     .flex()
+                    .flex_wrap()
                     .items_center()
+                    .justify_center()
                     .gap_5()
                     .text_xs()
                     .text_color(theme.faint())
@@ -954,11 +1224,12 @@ impl Suri {
             )
     }
 
-    fn settings_panel(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+    fn settings_panel(&self, theme: &Theme, cx: &mut Context<Self>, compact: bool) -> Div {
+        let width = if compact { 300.0 } else { 326.0 };
         let Some(settings) = self.settings.as_ref() else {
             return div()
                 .flex_none()
-                .w(px(326.0))
+                .w(px(width))
                 .h_full()
                 .border_l_1()
                 .border_color(theme.border())
@@ -989,6 +1260,11 @@ impl Suri {
             .map(|document| document.page_count())
             .unwrap_or(0);
 
+        let is_raster = self
+            .active_document()
+            .map(|document| document.is_raster())
+            .unwrap_or(false);
+
         let mut content = div().flex().flex_col().px_4().pb_4();
         content = content.child(section_title_block(theme, "Copies", None)).child(
             stepper(
@@ -999,19 +1275,82 @@ impl Suri {
                 self.click(Action::NudgeCopies(1), cx),
             ),
         );
+        content = content.child(
+            div()
+                .mt_2()
+                .flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.faint())
+                        .child("Quick"),
+                )
+                .children([1u32, 5, 10, 25, 50, 100].map(|copies| {
+                    let selected = settings.copies == copies;
+                    div()
+                        .id(SharedString::from(format!("copies-{copies}")))
+                        .flex_1()
+                        .px_1()
+                        .py_1()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(theme.radius_small()))
+                        .border_1()
+                        .border_color(if selected {
+                            theme.accent_soft(0.6)
+                        } else {
+                            theme.border()
+                        })
+                        .bg(if selected { theme.selection() } else { theme.canvas() })
+                        .text_xs()
+                        .text_color(if selected { theme.text() } else { theme.muted() })
+                        .cursor_pointer()
+                        .hover(|button| button.bg(theme.raised()).text_color(theme.text()))
+                        .on_click(self.click(Action::SetCopies(copies), cx))
+                        .child(format!("{copies}"))
+                })),
+        );
 
         content = content
             .child(section_title_block(theme, "Pages", Some(format!("{count} pages"))))
-            .child(self.segmented(
-                theme,
-                cx,
-                vec![
-                    ("All", settings.pages == PageSelection::All, Some(Action::SetPages(PageSelection::All))),
-                    ("Range", settings.pages == PageSelection::Range, Some(Action::SetPages(PageSelection::Range))),
-                    ("Odd", settings.pages == PageSelection::Odd, Some(Action::SetPages(PageSelection::Odd))),
-                    ("Even", settings.pages == PageSelection::Even, Some(Action::SetPages(PageSelection::Even))),
-                ],
-            ))
+            .child(
+                self.segmented(
+                    theme,
+                    cx,
+                    vec![
+                        ("All", settings.pages == PageSelection::All, Some(Action::SetPages(PageSelection::All))),
+                        ("Range", settings.pages == PageSelection::Range, Some(Action::SetPages(PageSelection::Range))),
+                        ("Odd", settings.pages == PageSelection::Odd, Some(Action::SetPages(PageSelection::Odd))),
+                        ("Even", settings.pages == PageSelection::Even, Some(Action::SetPages(PageSelection::Even))),
+                    ],
+                )
+                .tooltip(hint(
+                    theme,
+                    "All prints every page. Range limits the print to the page numbers below. Odd and Even split the document for manual two-sided printing.",
+                )),
+            )
+            .child(
+                div()
+                    .mt_1()
+                    .text_xs()
+                    .text_color(theme.faint())
+                    .child(match settings.pages {
+                        PageSelection::All => "Every page in the document.".to_string(),
+                        PageSelection::Range => {
+                            format!("Only pages {} to {}.", settings.page_from, settings.page_to)
+                        }
+                        PageSelection::Odd => {
+                            "Pages 1, 3, 5… Print these first, then print Even on the back.".to_string()
+                        }
+                        PageSelection::Even => {
+                            "Pages 2, 4, 6… Print Odd first, flip the stack, then print these."
+                                .to_string()
+                        }
+                    }),
+            )
             .when(settings.pages == PageSelection::Range, |section| {
                 section.child(
                     div()
@@ -1063,21 +1402,36 @@ impl Suri {
 
         content = content
             .child(section_title_block(theme, "Paper", None))
-            .child(choice_row(
-                theme,
-                "paper-size",
-                "Size",
-                settings.media.label_with_size(),
-                self.click(Action::OpenPicker(PickerTarget::Media), cx),
-            ))
+            .child(
+                choice_row(
+                    theme,
+                    "paper-size",
+                    "Size",
+                    settings.media.label_with_size(),
+                    self.click(Action::OpenPicker(PickerTarget::Media), cx),
+                )
+                .tooltip(hint(
+                    theme,
+                    "Paper size reported by the printer. Borderless sizes are labelled Borderless.",
+                )),
+            )
+            .when(settings.media.is_borderless(), |section| {
+                section.child(
+                    div()
+                        .mt_1()
+                        .text_xs()
+                        .text_color(theme.success())
+                        .child("Borderless sheet — images print edge to edge."),
+                )
+            })
             .child(
                 div()
-                    .mt_2()
+                    .mt_3()
                     .flex()
-                    .gap_2()
+                    .flex_col()
+                    .gap_1()
                     .child(
                         div()
-                            .flex_1()
                             .text_xs()
                             .text_color(theme.muted())
                             .child("Orientation"),
@@ -1090,7 +1444,11 @@ impl Suri {
                                 ("Portrait", settings.orientation == Orientation::Portrait, Some(Action::SetOrientation(Orientation::Portrait))),
                                 ("Landscape", settings.orientation == Orientation::Landscape, Some(Action::SetOrientation(Orientation::Landscape))),
                             ],
-                        ),
+                        )
+                        .tooltip(hint(
+                            theme,
+                            "Portrait prints upright. Landscape rotates the page 90°.",
+                        )),
                     ),
             );
 
@@ -1099,8 +1457,8 @@ impl Suri {
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .justify_between()
+                    .flex_col()
+                    .gap_1()
                     .child(
                         div()
                             .text_xs()
@@ -1115,7 +1473,11 @@ impl Suri {
                                 .iter()
                                 .map(|nup| (nup.label(), settings.nup == *nup, Some(Action::SetNUp(*nup))))
                                 .collect(),
-                        ),
+                        )
+                        .tooltip(hint(
+                            theme,
+                            "1 prints one page per side. 2, 4, 6, 9, and 16 combine pages onto one sheet.",
+                        )),
                     ),
             )
             .child(
@@ -1135,50 +1497,73 @@ impl Suri {
                             theme,
                             cx,
                             vec![
-                                ("Off", settings.duplex == Duplex::Off, Some(Action::SetDuplex(Duplex::Off))),
+                                ("Single-sided", settings.duplex == Duplex::Off, Some(Action::SetDuplex(Duplex::Off))),
                                 ("Long edge", settings.duplex == Duplex::LongEdge, self.capabilities.supports_duplex.then_some(Action::SetDuplex(Duplex::LongEdge))),
                                 ("Short edge", settings.duplex == Duplex::ShortEdge, self.capabilities.supports_duplex.then_some(Action::SetDuplex(Duplex::ShortEdge))),
                             ],
-                        ),
-                    ),
+                        )
+                        .tooltip(hint(
+                            theme,
+                            "Long edge binds like a book. Short edge binds like a notepad.",
+                        )),
+                    )
+                    .when(!self.capabilities.supports_duplex, |column| {
+                        column.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.faint())
+                                .child("This printer did not report automatic two-sided support."),
+                        )
+                    }),
             )
             .child(
                 div()
                     .mt_3()
                     .flex()
-                    .items_center()
-                    .justify_between()
+                    .flex_col()
+                    .gap_1()
                     .child(
                         div()
                             .text_xs()
-                            .text_color(theme.muted())
-                            .child("Scale"),
+                            .text_color(if is_raster { theme.faint() } else { theme.muted() })
+                            .child(if is_raster {
+                                "Scale — not available for images"
+                            } else {
+                                "Scale"
+                            }),
                     )
                     .child(
                         self.segmented(
                             theme,
                             cx,
                             vec![
-                                ("Fit", settings.scale == Scale::Fit, Some(Action::SetScale(Scale::Fit))),
-                                ("Fill", settings.scale == Scale::Fill, Some(Action::SetScale(Scale::Fill))),
-                                ("Actual", settings.scale == Scale::Actual, Some(Action::SetScale(Scale::Actual))),
+                                ("Fit", settings.scale == Scale::Fit, (!is_raster).then_some(Action::SetScale(Scale::Fit))),
+                                ("Fill", settings.scale == Scale::Fill, (!is_raster).then_some(Action::SetScale(Scale::Fill))),
+                                ("Actual", settings.scale == Scale::Actual, (!is_raster).then_some(Action::SetScale(Scale::Actual))),
                             ],
-                        ),
-                    ),
+                        )
+                        .tooltip(hint(
+                            theme,
+                            "Fit keeps the whole page visible. Fill crops it to the sheet. Actual uses the page's real size.",
+                        )),
+                    )
+                    .when(is_raster, |column| {
+                        column.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.faint())
+                                .child("Images are always fitted to the selected paper."),
+                        )
+                    }),
             )
             .child(toggle_row(
                 theme,
                 "reverse",
                 "Reverse page order",
                 settings.reverse,
+                count > 1,
+                "Print the last page first. This has no effect on a single-page document.",
                 self.click(Action::ToggleReverse, cx),
-            ))
-            .child(toggle_row(
-                theme,
-                "borderless",
-                "Borderless printing",
-                settings.borderless,
-                self.click(Action::ToggleBorderless, cx),
             ));
 
         content = content
@@ -1186,8 +1571,8 @@ impl Suri {
             .child(
                 div()
                     .flex()
-                    .items_center()
-                    .justify_between()
+                    .flex_col()
+                    .gap_1()
                     .child(
                         div()
                             .text_xs()
@@ -1201,22 +1586,58 @@ impl Suri {
                             vec![
                                 ("Auto", settings.color == ColorMode::Auto, Some(Action::SetColor(ColorMode::Auto))),
                                 ("Color", settings.color == ColorMode::Color, self.capabilities.supports_color.then_some(Action::SetColor(ColorMode::Color))),
-                                ("Gray", settings.color == ColorMode::Grayscale, Some(Action::SetColor(ColorMode::Grayscale))),
+                                ("Grayscale", settings.color == ColorMode::Grayscale, Some(Action::SetColor(ColorMode::Grayscale))),
                             ],
-                        ),
+                        )
+                        .tooltip(hint(
+                            theme,
+                            "Auto follows the printer default. Color prints in full color. Grayscale prints in black and white.",
+                        )),
                     ),
-            )
-            .child(
+            );
+
+        if !self.capabilities.color_models.is_empty() {
+            content = content.child(
+                choice_row(
+                    theme,
+                    "color-model",
+                    "Color model",
+                    selected_choice(&self.capabilities.color_models, settings.color_model.as_deref()),
+                    self.click(Action::OpenPicker(PickerTarget::ColorModel), cx),
+                )
+                .tooltip(hint(
+                    theme,
+                    "Advanced color modes reported by the driver, such as High Quality Grayscale.",
+                )),
+            );
+        }
+
+        if let Some(option) = self.capabilities.ppd.quality_option() {
+            content = content.child(
+                choice_row(
+                    theme,
+                    "quality",
+                    "Print quality",
+                    driver_label(settings, option),
+                    self.click(Action::OpenPicker(PickerTarget::Driver(option.keyword.clone())), cx),
+                )
+                .tooltip(hint(
+                    theme,
+                    "Print quality modes supplied by the printer driver.",
+                )),
+            );
+        } else {
+            content = content.child(
                 div()
                     .mt_3()
                     .flex()
-                    .items_center()
-                    .justify_between()
+                    .flex_col()
+                    .gap_1()
                     .child(
                         div()
                             .text_xs()
                             .text_color(theme.muted())
-                            .child("Quality"),
+                            .child("Print quality"),
                     )
                     .child(
                         self.segmented(
@@ -1227,40 +1648,54 @@ impl Suri {
                                 ("Normal", settings.quality == crate::document::printable::PrintQuality::Normal, Some(Action::SetQuality(crate::document::printable::PrintQuality::Normal))),
                                 ("High", settings.quality == crate::document::printable::PrintQuality::High, Some(Action::SetQuality(crate::document::printable::PrintQuality::High))),
                             ],
-                        ),
+                        )
+                        .tooltip(hint(
+                            theme,
+                            "Draft is faster, High uses more ink and produces finer detail.",
+                        )),
                     ),
             );
+        }
 
         if !self.capabilities.media_types.is_empty() {
-            content = content.child(choice_row(
-                theme,
-                "media-type",
-                "Media type",
-                selected_choice(&self.capabilities.media_types, settings.media_type.as_deref()),
-                self.click(Action::OpenPicker(PickerTarget::MediaType), cx),
-            ));
+            content = content.child(
+                choice_row(
+                    theme,
+                    "media-type",
+                    "Media type",
+                    selected_choice(&self.capabilities.media_types, settings.media_type.as_deref()),
+                    self.click(Action::OpenPicker(PickerTarget::MediaType), cx),
+                )
+                .tooltip(hint(theme, "The surface type loaded in the printer, such as plain or photo paper.")),
+            );
         }
         if !self.capabilities.input_slots.is_empty() {
-            content = content.child(choice_row(
-                theme,
-                "input-slot",
-                "Paper source",
-                selected_choice(&self.capabilities.input_slots, settings.input_slot.as_deref()),
-                self.click(Action::OpenPicker(PickerTarget::InputSlot), cx),
-            ));
+            content = content.child(
+                choice_row(
+                    theme,
+                    "input-slot",
+                    "Paper source",
+                    selected_choice(&self.capabilities.input_slots, settings.input_slot.as_deref()),
+                    self.click(Action::OpenPicker(PickerTarget::InputSlot), cx),
+                )
+                .tooltip(hint(theme, "Which tray or feeder the printer should use.")),
+            );
         }
         if !self.capabilities.resolutions.is_empty() {
-            content = content.child(choice_row(
-                theme,
-                "resolution",
-                "Resolution",
-                selected_choice(&self.capabilities.resolutions, settings.resolution.as_deref()),
-                self.click(Action::OpenPicker(PickerTarget::Resolution), cx),
-            ));
+            content = content.child(
+                choice_row(
+                    theme,
+                    "resolution",
+                    "Resolution",
+                    selected_choice(&self.capabilities.resolutions, settings.resolution.as_deref()),
+                    self.click(Action::OpenPicker(PickerTarget::Resolution), cx),
+                )
+                .tooltip(hint(theme, "Printing resolution reported by the driver.")),
+            );
         }
 
         if !self.capabilities.driver_options.is_empty() {
-            content = content.child(section_title_block(theme, "Driver", None));
+            content = content.child(section_title_block(theme, "Driver options", None));
             let mut group = String::new();
             for option in &self.capabilities.driver_options {
                 if option.group != group && !option.group.is_empty() {
@@ -1273,27 +1708,17 @@ impl Suri {
                             .child(group.clone()),
                     );
                 }
-                let value = settings
-                    .driver
-                    .get(&option.keyword)
-                    .and_then(|value| {
-                        option
-                            .choices
-                            .iter()
-                            .find(|choice| choice.keyword == *value)
-                            .map(|choice| choice.label.clone())
-                    })
-                    .unwrap_or_else(|| "Printer default".to_string());
                 content = content.child(choice_row(
                     theme,
                     option.keyword.clone(),
                     option.label.clone(),
-                    value,
+                    driver_label(settings, option),
                     self.click(Action::OpenPicker(PickerTarget::Driver(option.keyword.clone())), cx),
                 ));
             }
         }
 
+        let enabled = !self.printing && !settings.printer.is_empty();
         let print_label = if settings.printer.is_empty() {
             "No printer selected".to_string()
         } else if self.printing {
@@ -1312,7 +1737,7 @@ impl Suri {
 
         div()
             .flex_none()
-            .w(px(326.0))
+            .w(px(width))
             .h_full()
             .flex()
             .flex_col()
@@ -1332,6 +1757,7 @@ impl Suri {
                     .justify_between()
                     .child(
                         div()
+                            .min_w(px(0.0))
                             .flex()
                             .flex_col()
                             .gap_0p5()
@@ -1356,6 +1782,7 @@ impl Suri {
                     .when(self.loading_capabilities, |header| {
                         header.child(
                             div()
+                                .flex_none()
                                 .text_xs()
                                 .text_color(theme.accent())
                                 .child("Loading driver…"),
@@ -1386,8 +1813,11 @@ impl Suri {
                         )
                         .w_full()
                         .justify_center()
-                        .when(!self.printing && !settings.printer.is_empty(), |button| {
+                        .when(enabled, |button| {
                             button.on_click(self.click(Action::Print, cx))
+                        })
+                        .when(!enabled, |button| {
+                            button.opacity(0.55).cursor_not_allowed()
                         }),
                     ),
             )
@@ -2009,12 +2439,21 @@ impl Suri {
         theme: &Theme,
         cx: &mut Context<Self>,
         items: Vec<(impl Into<SharedString>, bool, Option<Action>)>,
-    ) -> Div {
-        let mut row = div().flex().flex_wrap().gap_1();
+    ) -> gpui::Stateful<Div> {
+        let items: Vec<(SharedString, bool, Option<Action>)> = items
+            .into_iter()
+            .map(|(label, selected, action)| (label.into(), selected, action))
+            .collect();
+        let id = SharedString::from(format!(
+            "segmented-{}-{}",
+            items.first().map(|(label, _, _)| label.as_ref()).unwrap_or(""),
+            items.len()
+        ));
+        let mut row = div().id(id.clone()).flex().flex_wrap().gap_1();
         for (index, (label, selected, action)) in items.into_iter().enumerate() {
             let enabled = action.is_some();
             let mut button = div()
-                .id(SharedString::from(format!("segment-{index}-{selected}")))
+                .id(SharedString::from(format!("{id}-{index}")))
                 .px_2p5()
                 .py_1()
                 .rounded(px(theme.radius_small()))
@@ -2037,8 +2476,10 @@ impl Suri {
                 .when(!selected && enabled, |button| {
                     button.hover(|button| button.bg(theme.raised()).text_color(theme.text()))
                 })
-                .when(!enabled, |button| button.opacity(0.45))
-                .child(label.into());
+                .when(!enabled, |button| {
+                    button.opacity(0.45).cursor_not_allowed()
+                })
+                .child(label);
             if let Some(action) = action {
                 let click = cx.listener(move |this, _: &gpui::ClickEvent, window, cx| {
                     this.action(action.clone(), window, cx)
@@ -2177,6 +2618,9 @@ fn nav_button(
         .when(enabled, |button| {
             button.cursor_pointer().hover(|button| button.bg(theme.raised()))
         })
+        .when(!enabled, |button| {
+            button.opacity(0.4).cursor_not_allowed()
+        })
         .child(label)
 }
 
@@ -2273,12 +2717,15 @@ fn choice_row(
         .on_click(on_click)
         .child(
             div()
+                .min_w(px(0.0))
+                .truncate()
                 .text_xs()
                 .text_color(theme.muted())
                 .child(label.into()),
         )
         .child(
             div()
+                .flex_none()
                 .flex()
                 .items_center()
                 .gap_2()
@@ -2299,16 +2746,28 @@ fn toggle_row(
     id: &'static str,
     label: &'static str,
     value: bool,
+    enabled: bool,
+    hint_text: &'static str,
     on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> gpui::Stateful<Div> {
     div()
         .id(id)
         .mt_3()
+        .px_1()
+        .py_1p5()
+        .rounded(px(theme.radius_small()))
         .flex()
         .items_center()
         .justify_between()
-        .cursor_pointer()
-        .on_click(on_click)
+        .tooltip(hint(theme, hint_text))
+        .when(enabled, |row| {
+            row.cursor_pointer()
+                .hover(|row| row.bg(theme.raised()))
+                .on_click(on_click)
+        })
+        .when(!enabled, |row| {
+            row.opacity(0.45).cursor_not_allowed()
+        })
         .child(
             div()
                 .text_xs()
@@ -2345,4 +2804,81 @@ fn selected_choice(choices: &[crate::print::ppd::PpdChoice], selected: Option<&s
                 .map(|choice| choice.label.clone())
         })
         .unwrap_or_else(|| "Printer default".to_string())
+}
+
+fn driver_label(settings: &crate::print::PrintSettings, option: &crate::print::ppd::PpdOption) -> String {
+    let value = settings
+        .driver
+        .get(&option.keyword)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(&option.default);
+    option
+        .choices
+        .iter()
+        .find(|choice| choice.keyword == *value)
+        .map(|choice| choice.label.clone())
+        .unwrap_or_else(|| "Printer default".to_string())
+}
+
+fn info_tag(theme: &Theme, label: &str, color: gpui::Rgba) -> Div {
+    div()
+        .px_1p5()
+        .py_0p5()
+        .rounded(px(theme.radius_small()))
+        .border_1()
+        .border_color(color)
+        .text_xs()
+        .text_color(color)
+        .child(label.to_string())
+}
+
+fn scale_label(scale: Scale) -> &'static str {
+    match scale {
+        Scale::Fit => "Fit",
+        Scale::Fill => "Fill",
+        Scale::Actual => "Actual",
+    }
+}
+
+struct Hint {
+    text: SharedString,
+    background: gpui::Rgba,
+    foreground: gpui::Rgba,
+    border: gpui::Rgba,
+}
+
+impl Render for Hint {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(280.0))
+            .px_2p5()
+            .py_2()
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(self.border)
+            .bg(self.background)
+            .text_color(self.foreground)
+            .text_xs()
+            .child(self.text.clone())
+    }
+}
+
+fn hint(
+    theme: &Theme,
+    text: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    let background = theme.raised();
+    let foreground = theme.text();
+    let border = theme.border();
+    move |_, cx| {
+        let text = text.clone();
+        cx.new(move |_| Hint {
+            text,
+            background,
+            foreground,
+            border,
+        })
+        .into()
+    }
 }

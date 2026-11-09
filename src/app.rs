@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     fs,
+    io::Read,
     path::PathBuf,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
@@ -10,6 +11,7 @@ use gpui::{
     App, ClipboardEntry, ClipboardItem, Context, FocusHandle, Focusable, Image, RenderImage,
     Window, prelude::*,
 };
+use wl_clipboard_rs::paste::{ClipboardType, MimeType, Seat, get_contents};
 
 use crate::{
     config::Config,
@@ -52,6 +54,7 @@ pub struct Preview {
     pub loading: bool,
     pub error: Option<String>,
     pub generation: u64,
+    pub zoom: f32,
 }
 
 pub enum Overlay {
@@ -80,6 +83,7 @@ pub enum PickerTarget {
     MediaType,
     InputSlot,
     Resolution,
+    ColorModel,
     Driver(String),
 }
 
@@ -178,6 +182,7 @@ impl Suri {
                 loading: false,
                 error: None,
                 generation: 0,
+                zoom: 1.0,
             },
             thumbnails: HashMap::new(),
             preview_cache: HashMap::new(),
@@ -222,13 +227,33 @@ impl Suri {
     }
 
     pub fn preview_tone(&self) -> PreviewTone {
-        PreviewTone {
-            grayscale: self
-                .settings
-                .as_ref()
-                .map(|settings| settings.color.grayscale())
-                .unwrap_or(false),
-        }
+        let grayscale = self
+            .settings
+            .as_ref()
+            .map(|settings| {
+                settings.color.grayscale()
+                    || settings
+                        .color_model
+                        .as_ref()
+                        .map(|model| {
+                            self.capabilities
+                                .color_models
+                                .iter()
+                                .find(|choice| choice.keyword == *model)
+                                .map(|choice| {
+                                    let keyword = choice.keyword.to_ascii_lowercase();
+                                    let label = choice.label.to_ascii_lowercase();
+                                    keyword.contains("gray")
+                                        || keyword.contains("grey")
+                                        || label.contains("gray")
+                                        || label.contains("grey")
+                                })
+                                .unwrap_or_else(|| model.to_ascii_lowercase().contains("gray"))
+                        })
+                        .unwrap_or(false)
+            })
+            .unwrap_or(false);
+        PreviewTone { grayscale }
     }
 
     pub fn supplies(&self) -> &[Supply] {
@@ -475,6 +500,7 @@ impl Suri {
         self.preview.page = 0;
         self.preview.image = None;
         self.preview.error = None;
+        self.preview.zoom = 1.0;
         self.rebuild_settings();
         self.prune_document_caches();
         self.request_preview(cx);
@@ -627,30 +653,18 @@ impl Suri {
     }
 
     fn paste(&mut self, cx: &mut Context<Self>) {
-        let Some(item) = cx.read_from_clipboard() else {
-            self.set_status(StatusTone::Warning, "The clipboard is empty.");
-            cx.notify();
-            return;
-        };
-
-        let image = item.entries().iter().find_map(|entry| match entry {
-            ClipboardEntry::Image(image) => Some(image.clone()),
-            ClipboardEntry::String(_) => None,
+        let item = cx.read_from_clipboard();
+        let image = item.as_ref().and_then(|item| {
+            item.entries().iter().find_map(|entry| match entry {
+                ClipboardEntry::Image(image) => Some(image.clone()),
+                ClipboardEntry::String(_) => None,
+            })
         });
-        let mut paths = Vec::new();
-        if let Some(text) = item.text() {
-            for line in text.lines() {
-                let line = line.trim();
-                if line.is_empty() {
-                    continue;
-                }
-                let candidate = line.strip_prefix("file://").unwrap_or(line);
-                let path = PathBuf::from(candidate);
-                if path.exists() {
-                    paths.push(path);
-                }
-            }
-        }
+        let mut paths = item
+            .as_ref()
+            .and_then(ClipboardItem::text)
+            .map(|text| paths_from_text(&text))
+            .unwrap_or_default();
 
         if let Some(image) = image {
             match save_clipboard_image(&image) {
@@ -667,10 +681,16 @@ impl Suri {
         }
 
         if paths.is_empty() {
-            self.set_status(
-                StatusTone::Warning,
-                "The clipboard has no image or supported file path.",
-            );
+            paths = clipboard_paths();
+        }
+
+        if paths.is_empty() {
+            let message = if item.is_some() {
+                "The clipboard has no image or supported file path."
+            } else {
+                "The clipboard is empty."
+            };
+            self.set_status(StatusTone::Warning, message);
             cx.notify();
             return;
         }
@@ -715,7 +735,6 @@ impl Suri {
                         &PrintableOptions {
                             media: settings.media.clone(),
                             grayscale: settings.color.grayscale(),
-                            borderless: settings.borderless,
                             quality: settings.quality,
                         },
                     )?;
@@ -1065,13 +1084,24 @@ impl Suri {
                 "Print resolution".to_string(),
                 picker_options(&self.capabilities.resolutions, settings.resolution.as_deref()),
             ),
+            PickerTarget::ColorModel => (
+                "Color model".to_string(),
+                picker_options(&self.capabilities.color_models, settings.color_model.as_deref()),
+            ),
             PickerTarget::Driver(keyword) => {
-                let selected = settings.driver.get(keyword).map(String::as_str);
-                let options = self
+                let option = self
                     .capabilities
                     .driver_options
                     .iter()
                     .find(|option| option.keyword == *keyword)
+                    .or_else(|| self.capabilities.ppd.option(keyword));
+                let selected = settings
+                    .driver
+                    .get(keyword)
+                    .filter(|value| !value.is_empty())
+                    .map(String::as_str)
+                    .or_else(|| option.map(|option| option.default.as_str()));
+                let options = option
                     .map(|option| {
                         option
                             .choices
@@ -1085,10 +1115,7 @@ impl Suri {
                     })
                     .unwrap_or_default();
                 (
-                    self.capabilities
-                        .driver_options
-                        .iter()
-                        .find(|option| option.keyword == *keyword)
+                    option
                         .map(|option| option.label.clone())
                         .unwrap_or_else(|| keyword.clone()),
                     options,
@@ -1135,6 +1162,9 @@ impl Suri {
             PickerTarget::Resolution => {
                 settings.resolution = (!value.is_empty()).then_some(value);
             }
+            PickerTarget::ColorModel => {
+                settings.color_model = (!value.is_empty()).then_some(value);
+            }
             PickerTarget::Driver(keyword) => {
                 settings.driver.insert(keyword, value);
             }
@@ -1158,6 +1188,12 @@ impl Suri {
             Action::SetPages(selection) => self.set_page_selection(selection, cx),
             Action::NudgeCopies(delta) => {
                 self.nudge_copies(delta);
+                cx.notify();
+            }
+            Action::SetCopies(copies) => {
+                if let Some(settings) = self.settings.as_mut() {
+                    settings.copies = copies.clamp(1, 999);
+                }
                 cx.notify();
             }
             Action::NudgePageFrom(delta) => {
@@ -1205,12 +1241,6 @@ impl Suri {
                 }
                 cx.notify();
             }
-            Action::ToggleBorderless => {
-                if let Some(settings) = self.settings.as_mut() {
-                    settings.borderless = !settings.borderless;
-                }
-                cx.notify();
-            }
             Action::OpenPicker(target) => self.open_picker(target, cx),
             Action::ChoosePicker(value) => self.choose_picker(value, cx),
             Action::SelectTheme(index) => self.select_theme(index, cx),
@@ -1253,6 +1283,18 @@ impl Suri {
                     cx.notify();
                 }
             }
+            Action::ZoomIn => {
+                self.preview.zoom = (self.preview.zoom * 1.25).min(5.0);
+                cx.notify();
+            }
+            Action::ZoomOut => {
+                self.preview.zoom = (self.preview.zoom / 1.25).max(0.2);
+                cx.notify();
+            }
+            Action::ZoomReset => {
+                self.preview.zoom = 1.0;
+                cx.notify();
+            }
             Action::CloseOverlay => self.close_overlay(cx),
             Action::Paste => self.paste(cx),
             Action::OpenFiles => {
@@ -1284,6 +1326,7 @@ pub enum Action {
     SelectPage(usize),
     SetPages(PageSelection),
     NudgeCopies(i32),
+    SetCopies(u32),
     NudgePageFrom(i32),
     NudgePageTo(i32),
     SetOrientation(Orientation),
@@ -1293,7 +1336,6 @@ pub enum Action {
     SetQuality(PrintQuality),
     SetScale(Scale),
     ToggleReverse,
-    ToggleBorderless,
     OpenPicker(PickerTarget),
     ChoosePicker(String),
     SelectTheme(usize),
@@ -1309,6 +1351,9 @@ pub enum Action {
     AddScan,
     RefreshDiagnostics,
     CopyDiagnostics,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
     CloseOverlay,
     Paste,
     OpenFiles,
@@ -1369,6 +1414,50 @@ fn rgba_to_bgra(pixels: &[u8]) -> Vec<u8> {
         pixel.swap(0, 2);
     }
     pixels
+}
+
+fn paths_from_text(text: &str) -> Vec<PathBuf> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(|line| {
+            let path = if line.starts_with("file://") {
+                glib::filename_from_uri(line)
+                    .ok()
+                    .map(|(path, _)| path)
+            } else {
+                Some(PathBuf::from(line))
+            }?;
+            path.exists().then_some(path)
+        })
+        .collect()
+}
+
+fn clipboard_paths() -> Vec<PathBuf> {
+    const REQUESTS: [MimeType<'static>; 3] = [
+        MimeType::Specific("text/uri-list"),
+        MimeType::Text,
+        MimeType::Specific("UTF8_STRING"),
+    ];
+    for request in REQUESTS {
+        let Ok((mut pipe, _)) =
+            get_contents(ClipboardType::Regular, Seat::Unspecified, request)
+        else {
+            continue;
+        };
+        let mut bytes = Vec::new();
+        if pipe.read_to_end(&mut bytes).is_err() {
+            continue;
+        }
+        let Ok(text) = String::from_utf8(bytes) else {
+            continue;
+        };
+        let paths = paths_from_text(&text);
+        if !paths.is_empty() {
+            return paths;
+        }
+    }
+    Vec::new()
 }
 
 fn save_clipboard_image(image: &Image) -> anyhow::Result<PathBuf> {

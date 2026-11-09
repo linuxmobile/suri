@@ -24,6 +24,41 @@ const SANE_FRAME_BLUE: c_int = 4;
 
 static SANE_LOCK: Mutex<()> = Mutex::new(());
 
+struct SilenceStdout {
+    saved: c_int,
+}
+
+impl SilenceStdout {
+    fn new() -> Option<Self> {
+        let dev_null = CString::new("/dev/null").ok()?;
+        unsafe {
+            libc::fflush(ptr::null_mut());
+            let saved = libc::dup(libc::STDOUT_FILENO);
+            if saved < 0 {
+                return None;
+            }
+            let sink = libc::open(dev_null.as_ptr(), libc::O_WRONLY);
+            if sink < 0 {
+                libc::close(saved);
+                return None;
+            }
+            libc::dup2(sink, libc::STDOUT_FILENO);
+            libc::close(sink);
+            Some(Self { saved })
+        }
+    }
+}
+
+impl Drop for SilenceStdout {
+    fn drop(&mut self) {
+        unsafe {
+            libc::fflush(ptr::null_mut());
+            libc::dup2(self.saved, libc::STDOUT_FILENO);
+            libc::close(self.saved);
+        }
+    }
+}
+
 #[repr(C)]
 struct SaneDevice {
     name: *const c_char,
@@ -176,6 +211,7 @@ pub struct ScanResult {
 
 pub fn list_devices() -> Result<Vec<ScanDevice>> {
     let _guard = SANE_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let _stdout = SilenceStdout::new();
     let initialized = unsafe { init()? };
     let mut list: *const *const SaneDevice = ptr::null();
     let status = unsafe { sane_get_devices(&mut list, 0) };
@@ -212,6 +248,7 @@ pub fn list_devices() -> Result<Vec<ScanDevice>> {
 
 pub fn capabilities(device: &str) -> Result<ScanCapabilities> {
     let _guard = SANE_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let _stdout = SilenceStdout::new();
     unsafe { init()? };
     let name = CString::new(device).context("invalid scanner name")?;
     let mut handle: *mut c_void = ptr::null_mut();
@@ -291,6 +328,7 @@ pub fn capabilities(device: &str) -> Result<ScanCapabilities> {
 
 pub fn scan(request: &ScanRequest) -> Result<ScanResult> {
     let _guard = SANE_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let _stdout = SilenceStdout::new();
     unsafe { init()? };
     let name = CString::new(request.device.as_str()).context("invalid scanner name")?;
     let mut handle: *mut c_void = ptr::null_mut();

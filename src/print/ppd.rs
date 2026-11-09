@@ -44,6 +44,15 @@ impl PpdProfile {
             .filter(|value| !value.is_empty())
     }
 
+    pub fn quality_option(&self) -> Option<&PpdOption> {
+        self.options.iter().find(|option| {
+            !option.choices.is_empty()
+                && (option.keyword.eq_ignore_ascii_case("OutputMode")
+                    || option.keyword.eq_ignore_ascii_case("PrintQuality")
+                    || option.label.eq_ignore_ascii_case("Print quality"))
+        })
+    }
+
     pub fn driver_options(&self) -> Vec<&PpdOption> {
         const MANAGED: &[&str] = &[
             "PageSize",
@@ -53,6 +62,8 @@ impl PpdProfile {
             "Resolution",
             "Duplex",
             "ColorModel",
+            "OutputMode",
+            "PrintQuality",
             "cupsManualCopies",
             "cupsFilter",
         ];

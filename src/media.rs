@@ -21,6 +21,15 @@ impl MediaChoice {
         let height = self.height_pt * 25.4 / 72.0;
         format!("{} · {:.0}×{:.0} mm", self.label, width, height)
     }
+
+    pub fn is_borderless(&self) -> bool {
+        let id = self.id.to_ascii_lowercase();
+        let label = self.label.to_ascii_lowercase();
+        id.contains("borderless")
+            || id.ends_with(".fb")
+            || label.contains("borderless")
+            || label.contains("edge-to-edge")
+    }
 }
 
 pub fn builtin_media() -> Vec<MediaChoice> {

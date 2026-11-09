@@ -352,7 +352,7 @@ pub struct PrintSettings {
     pub scale: Scale,
     pub quality: PrintQuality,
     pub color: ColorMode,
-    pub borderless: bool,
+    pub color_model: Option<String>,
     pub media_type: Option<String>,
     pub input_slot: Option<String>,
     pub resolution: Option<String>,
@@ -386,7 +386,7 @@ impl PrintSettings {
             scale: Scale::Fit,
             quality: PrintQuality::Normal,
             color: ColorMode::Auto,
-            borderless: false,
+            color_model: None,
             media_type: capabilities.default_choice("MediaType"),
             input_slot: capabilities.default_choice("InputSlot"),
             resolution: capabilities.default_choice("Resolution"),
@@ -412,7 +412,9 @@ pub fn build_options(
     push_option(&mut options, "copies", settings.copies.max(1));
     push_option(&mut options, "media", &settings.media.id);
     push_option(&mut options, "sides", settings.duplex.sides());
-    push_option(&mut options, "print-quality", quality_value(settings.quality));
+    if capabilities.ppd.quality_option().is_none() {
+        push_option(&mut options, "print-quality", quality_value(settings.quality));
+    }
     push_option(&mut options, "job-sheets", "none");
 
     match settings.pages {
@@ -486,7 +488,9 @@ pub fn build_options(
         push_option(&mut options, "Duplex", "None");
     }
 
-    if settings.color == ColorMode::Grayscale {
+    if let Some(color_model) = settings.color_model.as_ref().filter(|value| !value.is_empty()) {
+        push_option(&mut options, "ColorModel", color_model);
+    } else if settings.color == ColorMode::Grayscale {
         if let Some(choice) = capabilities.color_models.iter().find(|choice| {
             let keyword = choice.keyword.to_ascii_lowercase();
             keyword.contains("gray") || keyword.contains("grey")
@@ -502,7 +506,7 @@ pub fn build_options(
         }
     }
 
-    if settings.borderless {
+    if settings.media.is_borderless() {
         if let Some(option) = capabilities.ppd.option("Borderless") {
             if let Some(choice) = option
                 .choices
