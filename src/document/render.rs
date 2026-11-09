@@ -5,11 +5,6 @@ use image::{DynamicImage, ImageReader, imageops::FilterType};
 
 use super::{Document, DocumentKind};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PreviewTone {
-    pub grayscale: bool,
-}
-
 #[derive(Clone)]
 pub struct BgraImage {
     pub width: u32,
@@ -17,13 +12,8 @@ pub struct BgraImage {
     pub pixels: Vec<u8>,
 }
 
-pub fn render_page(
-    document: &Document,
-    page: usize,
-    target_width: u32,
-    tone: PreviewTone,
-) -> Result<BgraImage> {
-    render_pages(document, &[page], target_width, tone)?
+pub fn render_page(document: &Document, page: usize, target_width: u32) -> Result<BgraImage> {
+    render_pages(document, &[page], target_width)?
         .into_iter()
         .next()
         .map(|(_, image)| image)
@@ -34,13 +24,12 @@ pub fn render_pages(
     document: &Document,
     pages: &[usize],
     target_width: u32,
-    tone: PreviewTone,
 ) -> Result<Vec<(usize, BgraImage)>> {
     let target_width = target_width.max(32);
     match document.kind {
-        DocumentKind::Pdf => render_pdf(document, pages, target_width, tone),
-        DocumentKind::Image => render_image(document, pages, target_width, tone),
-        DocumentKind::Comic => render_comic(document, pages, target_width, tone),
+        DocumentKind::Pdf => render_pdf(document, pages, target_width),
+        DocumentKind::Image => render_image(document, pages, target_width),
+        DocumentKind::Comic => render_comic(document, pages, target_width),
     }
 }
 
@@ -48,7 +37,6 @@ fn render_pdf(
     document: &Document,
     pages: &[usize],
     target_width: u32,
-    tone: PreviewTone,
 ) -> Result<Vec<(usize, BgraImage)>> {
     let uri = glib::filename_to_uri(&document.path, None).context("building PDF file URI")?;
     let source = poppler::Document::from_file(uri.as_str(), None)
@@ -90,9 +78,6 @@ fn render_pdf(
         }
         drop(source_data);
 
-        if tone.grayscale {
-            apply_grayscale(&mut pixels);
-        }
         rendered.push((
             index,
             BgraImage {
@@ -110,7 +95,6 @@ fn render_image(
     document: &Document,
     pages: &[usize],
     target_width: u32,
-    tone: PreviewTone,
 ) -> Result<Vec<(usize, BgraImage)>> {
     let mut rendered = Vec::with_capacity(pages.len());
     for &index in pages {
@@ -119,7 +103,7 @@ fn render_image(
         }
         let bytes = fs::read(&document.path).context("reading image")?;
         let image = decode(&bytes)?;
-        rendered.push((index, fit_image(image, target_width, tone)?));
+        rendered.push((index, fit_image(image, target_width)?));
     }
     Ok(rendered)
 }
@@ -128,7 +112,6 @@ fn render_comic(
     document: &Document,
     pages: &[usize],
     target_width: u32,
-    tone: PreviewTone,
 ) -> Result<Vec<(usize, BgraImage)>> {
     let entries = super::comic_entries(&document.path)?;
     let file = fs::File::open(&document.path).context("opening comic archive")?;
@@ -146,7 +129,7 @@ fn render_comic(
         std::io::Read::read_to_end(&mut entry, &mut bytes)
             .context("extracting comic page")?;
         let image = decode(&bytes)?;
-        rendered.push((index, fit_image(image, target_width, tone)?));
+        rendered.push((index, fit_image(image, target_width)?));
     }
 
     Ok(rendered)
@@ -160,11 +143,7 @@ fn decode(bytes: &[u8]) -> Result<DynamicImage> {
         .context("decoding image")
 }
 
-fn fit_image(
-    image: DynamicImage,
-    target_width: u32,
-    tone: PreviewTone,
-) -> Result<BgraImage> {
+fn fit_image(image: DynamicImage, target_width: u32) -> Result<BgraImage> {
     let width = image.width();
     let height = image.height();
     if width == 0 || height == 0 {
@@ -184,14 +163,6 @@ fn fit_image(
         image
     };
     let mut rgba = image.to_rgba8();
-    if tone.grayscale {
-        for pixel in rgba.chunks_exact_mut(4) {
-            let value = luminance(pixel[0], pixel[1], pixel[2]);
-            pixel[0] = value;
-            pixel[1] = value;
-            pixel[2] = value;
-        }
-    }
     for pixel in rgba.chunks_exact_mut(4) {
         pixel.swap(0, 2);
     }
@@ -201,18 +172,4 @@ fn fit_image(
         height: rgba.height(),
         pixels: rgba.into_raw(),
     })
-}
-
-fn apply_grayscale(pixels: &mut [u8]) {
-    for pixel in pixels.chunks_exact_mut(4) {
-        let value = luminance(pixel[2], pixel[1], pixel[0]);
-        pixel[0] = value;
-        pixel[1] = value;
-        pixel[2] = value;
-    }
-}
-
-fn luminance(red: u8, green: u8, blue: u8) -> u8 {
-    let value = 0.2126 * f32::from(red) + 0.7152 * f32::from(green) + 0.0722 * f32::from(blue);
-    value.round().clamp(0.0, 255.0) as u8
 }

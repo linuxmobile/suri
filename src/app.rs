@@ -19,7 +19,7 @@ use crate::{
     document::{
         Document,
         printable::{PrintQuality, PrintableOptions, prepare_printable},
-        render::{self, BgraImage, PreviewTone},
+        render::{self, BgraImage},
     },
     print::{
         self, ColorMode, Duplex, NUp, Orientation, PageSelection, PrintSettings, Printer,
@@ -56,6 +56,18 @@ pub struct Preview {
     pub generation: u64,
     pub zoom: f32,
 }
+
+/// A cached rendered image with its pixel footprint and LRU timestamp.
+pub struct CachedImage {
+    pub image: Arc<RenderImage>,
+    bytes: u64,
+    last_used: u64,
+}
+
+/// Pixel budget for full-page previews (1200 px wide).
+const PREVIEW_CACHE_LIMIT_BYTES: u64 = 128 * 1024 * 1024;
+/// Pixel budget for 132 px thumbnails.
+const THUMBNAIL_CACHE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;
 
 pub enum Overlay {
     None,
@@ -137,8 +149,12 @@ pub struct Suri {
     pub active: Option<usize>,
     pub settings: Option<PrintSettings>,
     pub preview: Preview,
-    pub thumbnails: HashMap<(u64, usize), Arc<RenderImage>>,
-    pub preview_cache: HashMap<(u64, usize, bool), Arc<RenderImage>>,
+    pub thumbnails: HashMap<(u64, usize), CachedImage>,
+    pub preview_cache: HashMap<(u64, usize), CachedImage>,
+    /// Last viewed page and zoom per document id.
+    positions: HashMap<u64, (usize, f32)>,
+    /// Monotonic clock for cache eviction order.
+    cache_clock: u64,
     pub status: Status,
     pub overlay: Overlay,
     pub scan: ScanState,
@@ -191,6 +207,8 @@ impl Suri {
             },
             thumbnails: HashMap::new(),
             preview_cache: HashMap::new(),
+            positions: HashMap::new(),
+            cache_clock: 0,
             status: Status {
                 tone: StatusTone::Info,
                 message: "Drop a PDF, image, or comic archive, or press Ctrl+V to paste."
@@ -231,9 +249,8 @@ impl Suri {
         self.printers.get(self.selected_printer)
     }
 
-    pub fn preview_tone(&self) -> PreviewTone {
-        let grayscale = self
-            .settings
+    pub fn preview_grayscale(&self) -> bool {
+        self.settings
             .as_ref()
             .map(|settings| {
                 settings.color.grayscale()
@@ -257,8 +274,7 @@ impl Suri {
                         })
                         .unwrap_or(false)
             })
-            .unwrap_or(false);
-        PreviewTone { grayscale }
+            .unwrap_or(false)
     }
 
     pub fn supplies(&self) -> &[Supply] {
@@ -501,25 +517,79 @@ impl Suri {
         if index >= self.documents.len() {
             return;
         }
+        let already_active = self.active == Some(index);
+        if !already_active {
+            self.remember_position();
+        }
         self.active = Some(index);
-        self.preview.page = 0;
+        if already_active {
+            self.preview.page = 0;
+            self.preview.zoom = 1.0;
+        } else {
+            self.restore_position();
+        }
         self.preview.image = None;
         self.preview.error = None;
-        self.preview.zoom = 1.0;
         self.rebuild_settings();
-        self.prune_document_caches();
         self.request_preview(cx);
         self.request_thumbnails(cx);
         cx.notify();
     }
 
-    fn prune_document_caches(&mut self) {
-        let Some(id) = self.active_document_id() else {
-            return;
+    /// Remembers the outgoing document's page and zoom.
+    fn remember_position(&mut self) {
+        if let Some(id) = self.active_document_id() {
+            self.positions
+                .insert(id, (self.preview.page, self.preview.zoom));
+        }
+    }
+
+    /// Restores the incoming document's last page and zoom.
+    fn restore_position(&mut self) {
+        let (page, zoom) = self
+            .active_document_id()
+            .and_then(|id| self.positions.get(&id).copied())
+            .unwrap_or((0, 1.0));
+        self.preview.page = page;
+        self.preview.zoom = zoom;
+    }
+
+    fn preview_cache_hit(&mut self, key: (u64, usize)) -> Option<Arc<RenderImage>> {
+        let entry = self.preview_cache.get_mut(&key)?;
+        self.cache_clock += 1;
+        entry.last_used = self.cache_clock;
+        Some(entry.image.clone())
+    }
+
+    fn preview_cache_store(&mut self, key: (u64, usize), image: Arc<RenderImage>) {
+        self.cache_clock += 1;
+        let entry = CachedImage::new(image, self.cache_clock);
+        self.preview_cache.insert(key, entry);
+        evict_lru(
+            &mut self.preview_cache,
+            PREVIEW_CACHE_LIMIT_BYTES,
+            key,
+        );
+    }
+
+    fn thumbnail_cache_hit(&mut self, key: (u64, usize)) -> bool {
+        let Some(entry) = self.thumbnails.get_mut(&key) else {
+            return false;
         };
-        self.thumbnails.retain(|(document_id, _), _| *document_id == id);
-        self.preview_cache
-            .retain(|(document_id, _, _), _| *document_id == id);
+        self.cache_clock += 1;
+        entry.last_used = self.cache_clock;
+        true
+    }
+
+    fn thumbnail_cache_store(&mut self, key: (u64, usize), image: Arc<RenderImage>) {
+        self.cache_clock += 1;
+        let entry = CachedImage::new(image, self.cache_clock);
+        self.thumbnails.insert(key, entry);
+        evict_lru(
+            &mut self.thumbnails,
+            THUMBNAIL_CACHE_LIMIT_BYTES,
+            key,
+        );
     }
 
     fn remove_document(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -527,11 +597,19 @@ impl Suri {
             return;
         }
         let removed_id = self.documents[index].document.id;
+        let active_id = self.active_document_id();
+        if let Some(active_id) = active_id {
+            if active_id != removed_id {
+                self.positions
+                    .insert(active_id, (self.preview.page, self.preview.zoom));
+            }
+        }
         self.documents.remove(index);
+        self.positions.remove(&removed_id);
         self.thumbnails
             .retain(|(document_id, _), _| *document_id != removed_id);
         self.preview_cache
-            .retain(|(document_id, _, _), _| *document_id != removed_id);
+            .retain(|(document_id, _), _| *document_id != removed_id);
 
         if self.documents.is_empty() {
             self.active = None;
@@ -540,7 +618,15 @@ impl Suri {
             self.preview.error = None;
             self.set_status(StatusTone::Info, "The print queue is empty.");
         } else {
-            let next = self.active.unwrap_or(0).min(self.documents.len() - 1);
+            let next = active_id
+                .and_then(|id| {
+                    self.documents
+                        .iter()
+                        .position(|open| open.document.id == id)
+                })
+                .unwrap_or_else(|| index.min(self.documents.len() - 1));
+            // select_document would remember the removed document's page under a shifted index.
+            self.active = None;
             self.select_document(next, cx);
         }
         cx.notify();
@@ -568,14 +654,13 @@ impl Suri {
             return;
         };
         let page = self.preview.page.min(document.page_count().saturating_sub(1));
-        let tone = self.preview_tone();
-        let key = (document.id, page, tone.grayscale);
+        let key = (document.id, page);
         self.preview.generation += 1;
         let generation = self.preview.generation;
         self.preview.error = None;
 
-        if let Some(image) = self.preview_cache.get(&key) {
-            self.preview.image = Some(image.clone());
+        if let Some(image) = self.preview_cache_hit(key) {
+            self.preview.image = Some(image);
             self.preview.loading = false;
             return;
         }
@@ -583,7 +668,7 @@ impl Suri {
         self.preview.loading = true;
         cx.spawn(async move |this, cx| {
             let result = cx
-                .background_spawn(async move { render::render_page(&document, page, 1200, tone) })
+                .background_spawn(async move { render::render_page(&document, page, 1200) })
                 .await;
             this.update(cx, |this, cx| {
                 if this.preview.generation != generation {
@@ -594,14 +679,7 @@ impl Suri {
                         let image = render_image(image);
                         this.preview.image = Some(image.clone());
                         this.preview.loading = false;
-                        this.preview_cache.insert(key, image);
-                        if this.preview_cache.len() > 8 {
-                            if let Some(oldest) = this.preview_cache.keys().next().copied() {
-                                if oldest != key {
-                                    this.preview_cache.remove(&oldest);
-                                }
-                            }
-                        }
+                        this.preview_cache_store(key, image);
                     }
                     Err(error) => {
                         this.preview.loading = false;
@@ -624,7 +702,7 @@ impl Suri {
         let start = current.saturating_sub(8);
         let end = (current + 12).min(count);
         let pages = (start..end)
-            .filter(|page| !self.thumbnails.contains_key(&(document.id, *page)))
+            .filter(|page| !self.thumbnail_cache_hit((document.id, *page)))
             .collect::<Vec<_>>();
         if pages.is_empty() {
             return;
@@ -634,7 +712,7 @@ impl Suri {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    render::render_pages(&document, &pages, 132, PreviewTone::default())
+                    render::render_pages(&document, &pages, 132)
                 })
                 .await;
             this.update(cx, |this, cx| {
@@ -645,8 +723,8 @@ impl Suri {
                     let document_id = this.active_document_id();
                     if let Some(document_id) = document_id {
                         for (page, image) in rendered {
-                            this.thumbnails
-                                .insert((document_id, page), render_image(image));
+                            let image = render_image(image);
+                            this.thumbnail_cache_store((document_id, page), image);
                         }
                     }
                 }
@@ -1050,7 +1128,6 @@ impl Suri {
         if let Some(settings) = self.settings.as_mut() {
             settings.color = color;
         }
-        self.request_preview(cx);
         cx.notify();
     }
 
@@ -1174,7 +1251,6 @@ impl Suri {
                 settings.driver.insert(keyword, value);
             }
         }
-        self.request_preview(cx);
         cx.notify();
     }
 
@@ -1411,6 +1487,42 @@ fn render_image(image: BgraImage) -> Arc<RenderImage> {
         .unwrap_or_else(|| image::RgbaImage::new(1, 1));
     let frame = image::Frame::new(buffer);
     Arc::new(RenderImage::new(vec![frame]))
+}
+
+impl CachedImage {
+    fn new(image: Arc<RenderImage>, last_used: u64) -> Self {
+        let size = image.size(0);
+        let bytes = i64::from(size.width.0).max(0) as u64
+            * i64::from(size.height.0).max(0) as u64
+            * 4;
+        Self {
+            image,
+            bytes,
+            last_used,
+        }
+    }
+}
+
+/// Evicts least-recently-used entries until the cache fits in `limit` bytes, never evicting `keep`.
+fn evict_lru<K>(entries: &mut HashMap<K, CachedImage>, limit: u64, keep: K)
+where
+    K: Copy + Eq + std::hash::Hash,
+{
+    let mut total: u64 = entries.values().map(|entry| entry.bytes).sum();
+    while total > limit {
+        let Some(oldest) = entries
+            .iter()
+            .filter(|(key, _)| **key != keep)
+            .min_by_key(|(_, entry)| entry.last_used)
+            .map(|(key, _)| *key)
+        else {
+            break;
+        };
+        let Some(entry) = entries.remove(&oldest) else {
+            break;
+        };
+        total = total.saturating_sub(entry.bytes);
+    }
 }
 
 fn rgba_to_bgra(pixels: &[u8]) -> Vec<u8> {

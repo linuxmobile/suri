@@ -318,7 +318,11 @@ impl Suri {
                 let thumbnail = self
                     .thumbnails
                     .get(&(document.id, 0))
-                    .map(|image| img(image.clone()).size_full().object_fit(ObjectFit::Cover));
+                    .map(|entry| {
+                        img(entry.image.clone())
+                            .size_full()
+                            .object_fit(ObjectFit::Cover)
+                    });
                 let has_thumbnail = thumbnail.is_some();
                 let row = div()
                     .id(("document", index))
@@ -834,6 +838,7 @@ impl Suri {
 
         let canvas = if let Some(document) = self.active_document() {
             let zoom = self.preview.zoom;
+            let grayscale = self.preview_grayscale();
             let scale = self
                 .settings
                 .as_ref()
@@ -863,6 +868,7 @@ impl Suri {
                     .justify_center()
                     .child(
                         img(image.clone())
+                            .grayscale(grayscale)
                             .w(relative(zoom))
                             .h(relative(zoom))
                             .object_fit(fit),
@@ -1191,7 +1197,11 @@ impl Suri {
                         let thumbnail = self
                             .thumbnails
                             .get(&(id, page))
-                            .map(|image| img(image.clone()).size_full().object_fit(ObjectFit::Contain));
+                            .map(|entry| {
+                                img(entry.image.clone())
+                                    .size_full()
+                                    .object_fit(ObjectFit::Contain)
+                            });
                         let has_thumbnail = thumbnail.is_some();
                         div()
                             .id(("thumbnail", page))
