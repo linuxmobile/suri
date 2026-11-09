@@ -1,6 +1,6 @@
 use gpui::{
-    AnyView, App, Context, Div, FontWeight, ObjectFit, Render, ScrollDelta, ScrollWheelEvent,
-    SharedString, Window, div, img, prelude::*, px, rgba, relative,
+    AnyView, App, Bounds, Context, Div, DragMoveEvent, EmptyView, FontWeight, ObjectFit, Pixels,
+    Render, ScrollDelta, ScrollWheelEvent, SharedString, Window, div, img, prelude::*, px, rgba,
 };
 
 use crate::{
@@ -849,6 +849,19 @@ impl Suri {
                 Scale::Fill => (ObjectFit::Cover, 0.0),
                 Scale::Actual => (ObjectFit::None, 0.0),
             };
+            let displayed_size = self
+                .preview
+                .image
+                .as_ref()
+                .and_then(|image| self.preview.image_size(scale, inset, image.size(0)));
+            let panning = displayed_size
+                .map(|size| {
+                    let border = 2.0;
+                    f32::from(size.width) > f32::from(self.preview.canvas.width) - border - inset * 2.0
+                        || f32::from(size.height)
+                            > f32::from(self.preview.canvas.height) - border - inset * 2.0
+                })
+                .unwrap_or(false);
             let body = if let Some(error) = &self.preview.error {
                 div()
                     .flex()
@@ -860,26 +873,20 @@ impl Suri {
                     .child("This page could not be rendered")
                     .child(div().text_xs().text_color(theme.muted()).child(error.clone()))
             } else if let Some(image) = &self.preview.image {
-                div()
-                    .size_full()
-                    .p(px(inset))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
+                div().when_some(displayed_size, |container, size| {
+                    container.child(
                         img(image.clone())
                             .grayscale(grayscale)
-                            .w(relative(zoom))
-                            .h(relative(zoom))
+                            .w(size.width)
+                            .h(size.height)
                             .object_fit(fit),
                     )
+                })
             } else {
                 div()
-                    .size_full()
                     .flex()
                     .flex_col()
                     .items_center()
-                    .justify_center()
                     .gap_2()
                     .child(
                         div()
@@ -1027,36 +1034,81 @@ impl Suri {
                 )
                 .child(
                     div()
-                        .id("preview-canvas")
                         .flex_1()
                         .min_h(px(0.0))
-                        .w_full()
-                        .rounded(px(theme.radius_large()))
-                        .border_1()
-                        .border_color(theme.border())
-                        .bg(theme.backdrop())
-                        .overflow_scroll()
-                        .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _window, cx| {
-                            let delta = match event.delta {
-                                ScrollDelta::Pixels(p) => f32::from(p.y),
-                                ScrollDelta::Lines(p) => p.y * 20.0,
-                            };
-                            if delta > 0.0 {
-                                this.preview.zoom = (this.preview.zoom / 1.1).max(0.2);
-                            } else if delta < 0.0 {
-                                this.preview.zoom = (this.preview.zoom * 1.1).min(5.0);
-                            }
-                            cx.notify();
-                        }))
+                        .on_children_prepainted(
+                            cx.processor(|this, bounds: Vec<Bounds<Pixels>>, _, cx| {
+                                let Some(size) = bounds.first().map(|bounds| bounds.size) else {
+                                    return;
+                                };
+                                if this.preview.canvas != size {
+                                    this.preview.canvas = size;
+                                    // notify() does not schedule a frame during prepaint.
+                                    cx.refresh_windows();
+                                }
+                            }),
+                        )
                         .child(
                             div()
+                                .id("preview-canvas")
                                 .size_full()
-                                .min_w(px(0.0))
-                                .min_h(px(0.0))
                                 .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(body),
+                                .items_start()
+                                .rounded(px(theme.radius_large()))
+                                .border_1()
+                                .border_color(theme.border())
+                                .bg(theme.backdrop())
+                                .overflow_hidden()
+                                .track_scroll(&self.preview.scroll)
+                                .when(panning, |canvas| canvas.cursor_move())
+                                .on_scroll_wheel(
+                                    cx.listener(|this, event: &ScrollWheelEvent, _window, cx| {
+                                        let delta = match event.delta {
+                                            ScrollDelta::Pixels(p) => f32::from(p.y),
+                                            ScrollDelta::Lines(p) => p.y * 20.0,
+                                        };
+                                        if delta > 0.0 {
+                                            this.preview.zoom =
+                                                (this.preview.zoom / 1.1).max(0.2);
+                                        } else if delta < 0.0 {
+                                            this.preview.zoom =
+                                                (this.preview.zoom * 1.1).min(5.0);
+                                        }
+                                        cx.notify();
+                                    }),
+                                )
+                                .on_drag((), {
+                                    let this = cx.weak_entity();
+                                    move |_, _, _, cx| {
+                                        this.update(cx, |this, _| this.preview.pan_last = None)
+                                            .ok();
+                                        cx.new(|_| EmptyView)
+                                    }
+                                })
+                                .on_drag_move::<()>(
+                                    cx.listener(|this, event: &DragMoveEvent<()>, _, cx| {
+                                        let Some(last) = this.preview.pan_last else {
+                                            this.preview.pan_last = Some(event.event.position);
+                                            return;
+                                        };
+                                        let delta = event.event.position - last;
+                                        this.preview.pan_last = Some(event.event.position);
+                                        let offset = this.preview.scroll.offset();
+                                        this.preview.scroll.set_offset(offset + delta);
+                                        cx.notify();
+                                    }),
+                                )
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .min_w_full()
+                                        .min_h_full()
+                                        .p(px(inset))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(body),
+                                ),
                         ),
                 )
                 .child(self.thumbnail_strip(theme, cx))

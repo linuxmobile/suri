@@ -8,8 +8,8 @@ use std::{
 };
 
 use gpui::{
-    App, ClipboardEntry, ClipboardItem, Context, FocusHandle, Focusable, Image, RenderImage,
-    Window, prelude::*,
+    App, ClipboardEntry, ClipboardItem, Context, DevicePixels, FocusHandle, Focusable, Image,
+    Pixels, Point, RenderImage, ScrollHandle, Size, Window, prelude::*, px,
 };
 use wl_clipboard_rs::paste::{ClipboardType, MimeType, Seat, get_contents};
 
@@ -55,6 +55,52 @@ pub struct Preview {
     pub error: Option<String>,
     pub generation: u64,
     pub zoom: f32,
+    pub canvas: Size<Pixels>,
+    pub scroll: ScrollHandle,
+    pub pan_last: Option<Point<Pixels>>,
+}
+
+impl Preview {
+    /// Display size for a rendered page, fitted to the preview canvas and scaled by zoom.
+    pub fn image_size(
+        &self,
+        scale: Scale,
+        inset: f32,
+        natural: Size<DevicePixels>,
+    ) -> Option<Size<Pixels>> {
+        let canvas_width = f32::from(self.canvas.width);
+        let canvas_height = f32::from(self.canvas.height);
+        let natural_width = u32::from(natural.width) as f32;
+        let natural_height = u32::from(natural.height) as f32;
+        if canvas_width <= 0.0
+            || canvas_height <= 0.0
+            || natural_width <= 0.0
+            || natural_height <= 0.0
+        {
+            return None;
+        }
+        let border = 2.0; // 1px on each side
+        let available_width = (canvas_width - border - inset * 2.0).max(0.0);
+        let available_height = (canvas_height - border - inset * 2.0).max(0.0);
+        if available_width <= 0.0 || available_height <= 0.0 {
+            return None;
+        }
+        let ratio = natural_width / natural_height;
+        let available_ratio = available_width / available_height;
+        let (width, height) = match scale {
+            Scale::Fit if available_ratio > ratio => (available_height * ratio, available_height),
+            Scale::Fit => (available_width, available_width / ratio),
+            Scale::Fill if available_ratio > ratio => (available_width, available_width / ratio),
+            Scale::Fill => (available_height * ratio, available_height),
+            Scale::Actual => (natural_width, natural_height),
+        };
+        Some(Size::new(px(width * self.zoom), px(height * self.zoom)))
+    }
+
+    pub fn reset_pan(&mut self) {
+        self.scroll.set_offset(Point::default());
+        self.pan_last = None;
+    }
 }
 
 /// A cached rendered image with its pixel footprint and LRU timestamp.
@@ -204,6 +250,9 @@ impl Suri {
                 error: None,
                 generation: 0,
                 zoom: 1.0,
+                canvas: Size::default(),
+                scroll: ScrollHandle::new(),
+                pan_last: None,
             },
             thumbnails: HashMap::new(),
             preview_cache: HashMap::new(),
@@ -530,6 +579,7 @@ impl Suri {
         }
         self.preview.image = None;
         self.preview.error = None;
+        self.preview.reset_pan();
         self.rebuild_settings();
         self.request_preview(cx);
         self.request_thumbnails(cx);
@@ -643,6 +693,7 @@ impl Suri {
             return;
         }
         self.preview.page = page;
+        self.preview.reset_pan();
         self.request_preview(cx);
         self.request_thumbnails(cx);
         cx.notify();
