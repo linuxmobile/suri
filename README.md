@@ -94,13 +94,6 @@ Suri keeps its settings in `$XDG_CONFIG_HOME/suri` (usually `~/.config/suri`):
 - `themes/` holds user themes as plain JSON. A theme with the same name as a built-in replaces it.
 - `$XDG_CACHE_HOME/suri` (usually `~/.cache/suri`) holds clipboard images, scans, and temporary print files.
 
-## Under the hood
-
-- **GPUI** draws the interface on Wayland.
-- **Poppler + Cairo** render PDF pages for preview; **pdf-writer** turns images and comic pages into a temporary print-ready PDF.
-- **libcups** enumerates queues and submits jobs; **IPP** fills in supplies, status, and capabilities that the PPD does not describe.
-- **SANE** is called directly for scanning.
-
 ## License
 
 MIT.
