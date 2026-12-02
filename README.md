@@ -1,6 +1,6 @@
 # Suri · 刷り
 
-> *A quiet space between the digital page and the printed world.*
+> _A quiet space between the digital page and the printed world._
 
 **Suri** — from 刷り, the impression left on paper — is a native printing atelier for Linux. It gathers the whole ritual into one calm window: choosing a document, seeing the sheet before it exists, tuning the press, and sending it to the queue.
 
@@ -64,18 +64,18 @@ Grayscale choices are reflected in the preview before they reach the queue.
 
 ## Keyboard
 
-| Shortcut | Action |
-| --- | --- |
-| `Ctrl+O` | Open documents |
-| `Ctrl+V` | Paste an image or file path |
-| `Ctrl+P` | Print |
-| `Ctrl+R` | Refresh printer, supplies, and jobs |
-| `Ctrl+D` | Diagnostics |
-| `Ctrl+Shift+S` | Scan a page |
-| `Ctrl+T` | Themes |
-| `←` / `→` | Previous / next page |
-| `Esc` | Close overlay |
-| `Ctrl+Q` | Quit |
+| Shortcut       | Action                              |
+| -------------- | ----------------------------------- |
+| `Ctrl+O`       | Open documents                      |
+| `Ctrl+V`       | Paste an image or file path         |
+| `Ctrl+P`       | Print                               |
+| `Ctrl+R`       | Refresh printer, supplies, and jobs |
+| `Ctrl+D`       | Diagnostics                         |
+| `Ctrl+Shift+S` | Scan a page                         |
+| `Ctrl+T`       | Themes                              |
+| `←` / `→`      | Previous / next page                |
+| `Esc`          | Close overlay                       |
+| `Ctrl+Q`       | Quit                                |
 
 Mouse wheel over the preview zooms in and out.
 
